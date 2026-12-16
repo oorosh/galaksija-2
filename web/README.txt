@@ -22,7 +22,8 @@ How to use:
    move/rotate/drop/lock/line/game-over sound effects (sound requires a
    click/keypress in the page first so WebAudio can start).
    Credits and sources for the classic games and projects are in README.md
-   and section 8 of PROGRAMMING.HTML.
+   and section 8 of PROGRAMMING.HTML. Special thanks to Voja Antonić, the
+   legend behind Galaksija.
 5. RESET replays the boot animation and resets the emulated machine.
 6. COLOR TEST toggles the 16-colour bars; video mode is shown in the status.
 

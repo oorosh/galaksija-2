@@ -301,6 +301,8 @@ Z80 test usklađenosti.
 
 ## 8. Autori i izvori
 
+**Posebno hvala Voju Antoniću — legendi Galaksije.**
+
 - **Originalna Galaksija** (1983), ROM A/B i BASIC: dizajnirao **Voja
   Antonić**. Galaksija Plus ROM-C i izvori monitora su iz arhiva zajednice.
 - **ROM A / ROM B binarni fajlovi** (u `assets/`) su izvučeni iz

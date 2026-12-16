@@ -196,6 +196,8 @@ This project builds on the work of the Galaksija and retro-computing community.
 None of these people or projects are affiliated with this repository; their
 work and licenses remain their own.
 
+**Special thanks to Voja Antonić — the legend behind Galaksija.**
+
 ### Original Galaksija
 
 - **Galaksija** computer (1983), ROM A/B and Galaksija BASIC — designed by

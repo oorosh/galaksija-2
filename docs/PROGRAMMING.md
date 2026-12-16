@@ -298,6 +298,8 @@ Z80 conformance test.
 
 ## 8. Credits and sources
 
+**Special thanks to Voja Antonić — the legend behind Galaksija.**
+
 - **Original Galaksija** (1983), ROM A/B and BASIC: designed by **Voja
   Antonić**. Galaksija Plus ROM-C and monitor sources come from the community
   archives.
