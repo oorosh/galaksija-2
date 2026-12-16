@@ -189,6 +189,76 @@ assets/
 galaksija2.uf2          built firmware
 ```
 
+## Credits and sources
+
+This project builds on the work of the Galaksija and retro-computing community.
+None of these people or projects are affiliated with this repository; their
+work and licenses remain their own.
+
+### Original Galaksija
+
+- **Galaksija** computer (1983), ROM A/B and Galaksija BASIC — designed by
+  **Voja Antonić**. Galaksija Plus ROM-C and the original monitor source are
+  from the Galaksija community archives.
+- **ROM A / ROM B binaries** (`assets/rom_a.bin`, `assets/rom_b.bin`) were
+  extracted from the ROM images in
+  [MiSTer-devel/Galaksija_MiSTer](https://github.com/MiSTer-devel/Galaksija_MiSTer)
+  (`roms/ROM1.hex`, `roms/ROM2.hex`).
+- **8x13 character glyph data** (`web/font8.bin`, `assets/font8.bin`) comes
+  from the `FONT8_1bit` table in
+  [rpsubc8/ESP32TinyGalaksija](https://github.com/rpsubc8/ESP32TinyGalaksija)
+  (derived from the original Galaksija character ROM).
+
+### Classic games / software
+
+- The **56 classic `.gtp` programs** in `assets/software/` (Arcade, MiscGames,
+  Misc and Plus collections) were downloaded from the **RetroSpec — ex-YU
+  Računalniška Scena** Galaksija software archive maintained by **Tomaž Šolc
+  ("Tomcat")**:
+  - <https://retrospec.elite.org/users/tomcat/yu/Galaksija_list.php>
+  - mirror: <http://retrospec.sgn.net/users/tomcat/yu/Galaksija_list.php>
+  - archives: `https://retrospec.elite.org/users/tomcat/yu/Galaksija/<collection>/<title>.zip`
+- Each classic program keeps its original bytes; original authors and notices
+  are credited in the programs' own title/help screens (for example
+  `TetrisPlus.gtp` is **Tetris Plus**, “PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
+  21.7.1988).
+- `TetrisPlus2.gtp` is a modified version of **Tetris Plus** (Dragoljub
+  Obradivić, 1988) with Galaksija 2.0 colour/sound additions;
+  `JumpingJack2.gtp` is a modified version of **Jumping Jack** from the archive
+  with Galaksija 2.0 colour/sound additions. `AYTEST.GTP` was written for this
+  project as a YM2149 test tone.
+
+### Projects and libraries used / referenced
+
+- **[superzazu/z80](https://github.com/superzazu/z80)** — MIT-licensed Z80
+  emulator core in C99 (`firmware/src/z80.c/.h`).
+- **[Raspberry Pi Pico SDK 2.2.0](https://github.com/raspberrypi/pico-sdk)** —
+  BSD-3-Clause SDK used to build the RP2040 firmware.
+- **[TinyUSB](https://github.com/hathach/tinyusb)** — MIT-licensed USB device
+  stack (CDC + Mass Storage) pulled in through the Pico SDK.
+- **[DigitalVS/Galaksija-Resources](https://github.com/DigitalVS/Galaksija-Resources)**
+  — MIT, by Vitomir Spasojević (DigitalVS): ROM A/B sources, character
+  generator data, `Bin2Gtp` by **Tomaž Šolc**, Galaksija Monitor by **Voja
+  Antonić** (disassembler work in that repo), and the **G2024 YM2149** sound
+  expansion documentation used as the port/clock reference.
+- **[MiSTer-devel/Galaksija_MiSTer](https://github.com/MiSTer-devel/Galaksija_MiSTer)**
+  — MIT, FPGA Galaksija core by **Hrvoje Čavrak**, originally ported from the
+  MiST core by **Gehstock**; used as a ROM/reference source.
+- **[rpsubc8/ESP32TinyGalaksija](https://github.com/rpsubc8/ESP32TinyGalaksija)**
+  — ESP32 Galaksija emulator by rpsubc8, based on the x86 emulator by
+  **Miodrag Jevremović, Tomaž Šolc and Peter Bakota**; used as a font/emulator
+  reference.
+- **[nikp123/Galaksija-Emulator](https://github.com/nikp123/Galaksija-Emulator)**
+  — WTFPL Galaksija emulator by nikp123 (mostly rewritten from
+  [emulator.galaksija.org](https://emulator.galaksija.org/)); used as an
+  emulator-behaviour reference.
+- **[SkoolKit](https://skoolkit.ca)** by **Richard Dymond** — GPL-3.0-or-later
+  Z80 assembler/disassembler used locally as a build-time tool to prepare the
+  `TetrisPlus2.gtp` and `JumpingJack2.gtp` patches (not redistributed here).
+- **Galaksija community**: [galaksija.org](http://galaksija.org/) forum and
+  [galaksija.net](http://galaksija.net/) / RetroSpec archives for keeping the
+  original software and documentation available.
+
 ## Rebuild
 
 Uses pico-sdk 2.2.0 and arm-none-eabi-gcc (in this session the toolchain is
