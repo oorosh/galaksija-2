@@ -1,0 +1,291 @@
+# Programiranje Galaksije 2.0
+
+Ovaj priručnik opisuje pisanje programa za referentni emulator Galaksije 2.0.
+Opisuje šta radi **trenutno** i jasno označava šta je još u planu.
+Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
+`docs/REQUIREMENTS.md`.
+
+---
+
+## 1. Šta trenutno radi
+
+- **Galaksija 1 ROM A + ROM B + karakter ROM**: originalni BASIC, monitor,
+  asembler/disasembler, rutine za kasetu.
+- **Originalna mapa memorije i tajming** (Z80A @ 3.072 MHz, prekid na 50 Hz).
+- **Režim boje** (2.0 ekstenzija, podrazumevano uključen).
+- **Zvuk**: YM2149 PSG na 3.072 MHz (3 tonska kanala, šum, envelope);
+  reprodukcija u pregledaču preko USB/WebAudio; upravljanje ROM B naredbom
+  `OUT` (dok BASIC 2.0 `SOUND`/`PLAY` ne budu dodati).
+- Tajming od 50 Hz (61440 T-state po frejmu).
+
+Još nije implementirano (ne računati na ovo iz programa):
+- BASIC naredbe `SOUND`/`PLAY` (YM2149 hardver/portovi već rade)
+- 2.0 API za flash-disk skladištenje (`SAVE`/`OLD` na flash) — originalne
+  kaseta rutine postoje, a **Load .GTP** u pregledaču ubacuje programe samo
+  preko emulatorskog transporta
+- BASIC 2.0 ekstenzija ROM-a (`COLOR`, `PLOT` i dr.)
+- hi-res/bitmap video režim
+
+---
+
+## 2. Mapa mašine
+
+| Opseg | Namena |
+|---|---|
+| `0x0000–0x0FFF` | ROM A (originalni OS / video rutina / BASIC) |
+| `0x1000–0x1FFF` | ROM B (originalni dodatni BASIC, asembler, monitor) |
+| `0x2000–0x27FF` | periferije; tasteri na `0x2000 + kod_tastera` |
+| `0x2800–0x29FF` | video RAM: 512 znakova, po redovima 32×16 |
+| `0x2A00–0x3FFF` | osnovni RAM Galaksije 1 (sistemske promenljive, BASIC program) |
+| `0x4000–0x67FF` | dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na `0x2800–0x67FF` |
+| `0xE000–0xE5FF` | **privremeno** atributi boje, 3 ravni (vidi §4) |
+
+Ulazna tačka za BASIC warm start: `PC = 0x0317` (emulator je koristi posle
+učitavanja `.gtp` datoteke).
+
+### Tastatura
+Taster je pritisnut kada čitanje njegove adrese vrati bit 0 = 0 (`0xFE`), a
+otpušten kada vrati `0xFF`. Kodovi (adresa `0x2000 + kod`):
+
+| Kod | Taster | Kod | Taster | Kod | Taster |
+|---|---|---|---|---|---|
+| 1–26 | A–Z | 27 | Gore | 28 | Dole |
+| 29 | Levo | 30 | Desno | 31 | Razmak |
+| 32–41 | 0–9 | 42 | `;` | 43 | `:` |
+| 44 | `,` | 45 | `=` | 46 | `.` |
+| 47 | `/` | 48 | RET | 49 | BRK |
+| 50 | REPT | 51 | DEL | 52 | LIST |
+| 53 | SHIFT | | | | |
+
+Shift+slovo u originalnom ROM-u daje srpska latinična slova:
+`SHIFT+X` = Č (0x5B), `SHIFT+C` = Ć (0x5C), `SHIFT+Z` = Ž (0x5D),
+`SHIFT+S` = Š (0x5E); slovo Đ ne postoji u originalnom skupu znakova.
+Shiftovane cifre i simboli obrađuju se u ROM A.
+
+---
+
+## 3. Ekran i skup znakova
+
+- 32 kolone × 16 redova, ćelije znakova 8×13 = 256×208 piksela, prikazano u
+  odnosu 4:3 kao originalni PAL televizor.
+- Svaki bajt ekrana na `0x2800 + red*32 + kolona`:
+  - `0x20–0x7E` obični ASCII-ju slični znakovi (originalno samo velika slova)
+  - `0x5B–0x5E` = Č, Ć, Ž, Š
+  - `0x80–0xBF` = blok grafika 2×3 unutar jedne ćelije znaka:
+    `kod = 0x80 | maska`, bitovi `0`=gore-levo, `1`=gore-desno,
+    `2`=sredina-levo, `3`=sredina-desno, `4`=dole-levo, `5`=dole-desno.
+    Primer: `0x80 | 0x01 = 0x81` gornji-levi blok; `0xBF` pun blok;
+    `0x80` prazno.
+- Glifovi znakova dolaze iz ugrađenog fonta 8×13 (originalno 128 glifova);
+  blok pikseli su široki 4 px (2 po ćeliji) i visoki 4/5/4 px za 3 reda.
+
+---
+
+## 4. Režim boje
+
+- **Kontrolni port `0x80`** (vrednost na resetu `1`):
+  - bit 0 = 1 uključuje 2.0 atribute boje; 0 daje staro monohromatsko
+    prikazivanje.
+  - bit 1 = **režim prednje boje u 3 pojasa** (trikolor ćelije), na resetu 0.
+    Upis `3` uključuje boju + trikolor.
+  - bit 2 = **zamena prednje boje desne polovine**, na resetu 0. Kada je
+    uključen, pikseli kolona glifa 4–7 koriste tercijarne atribute; kolone 0–3
+    zadržavaju boju pojasa. Upis `7` uključuje boju + 3 pojasa + desnu polovinu.
+- **Primary atributi**: 512 bajtova, po jedan za svaku ćeliju znaka 8×13, po
+  redovima 32×16: `attr = (pozadina << 4) | fg_gore`; niblovi su indeksi
+  palete 0–15. Reset ih puni sa `0x0F` (papirno-belo na praznini).
+- **Sekundarni atributi**: 512 bajtova na `0xE200–0xE3FF`, po jedan za ćeliju:
+  `attr2 = (fg_dole << 4) | fg_sredina`; reset ih puni sa `0xFF`.
+  Sa bitom 1 = 0 svaki piksel red koristi `fg_gore` (obična dvobojna ćelija).
+  Sa bitom 1 = 1, redovi piksela glifa 0–3 koriste `fg_gore`, redovi 4–8
+  `fg_sredina`, redovi 9–12 `fg_dole`. Pozadina je zajednička. Ovi pojasevi se
+  poklapaju sa 3 reda blok grafike, pa jedna ćelija može prikazati tri boje
+  (npr. žuta glava, crveno telo, plave pantalone).
+- **Tercijarni atributi**: 512 bajtova na `0xE400–0xE5FF`, po jedan za ćeliju:
+  donji nibl = prednja boja za piksele kolona glifa 4–7 (desna kolona blokova
+  od 4 px); gornji nibl rezervisan (0). Reset postavlja donji nibl na `15`
+  (`0x0F`). Koriste se samo kada je bit 2 porta `0x80` = 1; inače se ignorišu.
+  Zajedno sa bitom 1 dele ćeliju i na 3 vertikalna pojasa i na levu/desnu
+  polovinu — npr. ležeći lik od 3 bloka sa žutom glavom, crvenim telom i
+  plavim pantalonama preko dve ćelije.
+- Atributi uvek postoje; originalni softver za Galaksiju 1 ih nikada ne dira,
+  pa se prikazuje u podrazumevanom izgledu papirno-belo na tamnoj pozadini.
+
+### Paleta Jadran 16 (fiksna hardverska paleta)
+
+| # | Naziv | RGB | # | Naziv | RGB |
+|---|---|---|---|---|---|
+| 0 | void | `#0A0D12` | 8 | slate | `#4A5362` |
+| 1 | plava | `#1F4E9E` | 9 | sky | `#5B8CFF` |
+| 2 | crvena | `#A83232` | 10 | coral | `#FF6B63` |
+| 3 | magenta | `#7D3C98` | 11 | orchid | `#D58AFF` |
+| 4 | zelena | `#2F7D4F` | 12 | mint | `#5FD98A` |
+| 5 | cyan | `#1B7F8C` | 13 | cyan | `#4FD8E5` |
+| 6 | ochre | `#B8861B` | 14 | sunflower | `#FFD166` |
+| 7 | parchment | `#B8B0A0` | 15 | paper | `#FFF4DC` |
+
+Normalne boje 0–7 dobro rade kao pozadina sa papirnom prednjom bojom; svetle
+boje 8–15 dobro rade kao prednja boja na praznini (sve ≥ 6:1 kontrast).
+
+### Trenutni pristup atributima — privremeno
+
+Emulator trenutno mapira atribute na **`0xE000–0xE1FF`** (primarni),
+**`0xE200–0xE3FF`** (sekundarni pojasevi) i **`0xE400–0xE5FF`** (tercijarna
+zamena desne polovine):
+
+```asm
+; Uključi režim boje i postavi ćeliju (kolona 0, red 0) na svetlo papirno
+; na plavoj pozadini
+        ld      a,1
+        out     (0x80),a       ; uključi režim boje (bit 1 = 0)
+        ld      hl,0xE000
+        ld      (hl),0x1F      ; pozadina = 1 (plava), prednja = 15 (papir)
+
+; Trikolor ćelija: žuto gore, crveno u sredini, plavo dole na praznini
+        ld      a,3
+        out     (0x80),a       ; uključi boju + prednju boju u 3 pojasa
+        ld      hl,0xE000
+        ld      (hl),0x0E      ; pozadina = 0, gornja prednja = 14 (sunflower)
+        ld      hl,0xE200
+        ld      (hl),0x9A      ; donja prednja = 9 (sky), srednja = 10 (coral)
+
+; Zamena desne polovine: postavi desnu kolonu od 4 px na žuto
+        ld      a,7
+        out     (0x80),a       ; boja + 3 pojasa + zamena desne polovine
+        ld      hl,0xE400
+        ld      (hl),0x0E      ; prednja desne polovine = 14 (sunflower)
+```
+
+**Upozorenje za prenosivost:** `0xE000–0xE5FF` se sudara sa punom originalnom
+proširenom RAM memorijom od 54 KB. `docs/SPEC.md` zahteva premeštanje tri
+ravni atributa od po 512 bajtova na koliziono slobodan I/O port pre zamrzavanja
+2.0 hardverskog ugovora. Novi prenosivi 2.0 softver treba da sačeka taj
+opseg i koristi pomoćnu/ROM rutinu umesto tvrdog kodiranja `0xE000`.
+
+---
+
+## 5. Zvuk — YM2149
+
+Hardverski ugovor: Yamaha **YM2149** (AY-3-8910 kompatibilan model registara),
+takt **3.072 MHz** (isti kao CPU).
+
+- **Port `0x00` (alias `0xBE`)**: izbor registra (upis)
+- **Port `0x01` (alias `0xBF`)**: upis podatka u registar (čitanje vraća `0xFF`)
+- Registri se resetuju na `0` (tišina); zvuk je mono, zbir 3 kanala.
+
+| Reg | Namena |
+|---|---|
+| R0/R1 | period tona kanala A (12-bit fino/grubo) |
+| R2/R3 | period tona kanala B |
+| R4/R5 | period tona kanala C |
+| R6 | period šuma (5-bit) |
+| R7 | mikser: bitovi 0–2 = isključenje tona A/B/C, bitovi 3–5 = isključenje šuma |
+| R8–R10 | jačina A/B/C: bitovi 0–3 = nivo 0–15, bit 4 = koristi envelope |
+| R11/R12 | period envelope (16-bit fino/grubo) |
+| R13 | oblik envelope (CONT 8, ATT 4, ALT 2, HOLD 1) |
+| R14/R15 | I/O portovi (pamte se, nisu spojeni) |
+
+Frekvencije: ton `f = takt / (16 × TP)` (TP=0 se tretira kao 1);
+pomeranje šuma `f = takt / (16 × NP)`; envelope ima 32 polukoraka po
+`8 × EP` taktova. Primer: TP=436 → ~440 Hz na 3.072 MHz.
+
+### Test tona iz BASIC-a
+
+ROM B daje naredbu `OUT port,vrednost`. Prvo inicijalizuj ROM B sa
+`A=USR(4096)` (jednom posle svakog reseta), pa na `READY` ukucaj:
+
+```basic
+A=USR(4096)
+OUT 0,7
+OUT 1,254
+OUT 0,8
+OUT 1,15
+OUT 0,0
+OUT 1,180
+OUT 0,1
+OUT 1,1
+```
+
+R7=254 (0xFE) uključuje samo ton kanala A; R8=15 postavlja maksimalnu jačinu;
+R0=180 + R1=1 daje TP=436 (~440 Hz). Utišaj sa:
+
+```basic
+OUT 0,8
+OUT 1,0
+```
+
+Klikni u stranicu ili pritisni taster bar jednom da WebAudio dobije dozvolu.
+Emulator šalje 22050 Hz 16-bit mono PCM preko USB `RSP_AUDIO (0x84)` do TV
+stranice; prava mašina koristi analogni izlaz YM2149 kroz pojačalo/zvučnik.
+
+---
+
+## 6. Pisanje i pokretanje test programa
+
+### U BASIC-u
+Podigni sistem (ili klikni **Reset** na web TV-u), pa na `READY` ukucaj:
+```basic
+10 PRINT "HELLO GALAKSIJA 2.0"
+20 GOTO 10
+RUN
+```
+Originalne BASIC naredbe (`PRINT`, `INPUT`, `IF/ELSE`, `FOR/NEXT`, `GOTO`,
+`CALL/RETURN`, `DOT`, `UNDOT`, `HOME`, `LIST`, `SAVE`, `OLD`, ...) su skup
+Galaksije 1. Mala slova ne postoje u originalnom karakter ROM-u.
+
+### Brzi test atributa boje (Z80 mašinski kod)
+Još ne postoji BASIC naredba `COLOR`. Z80 test program može direktno da piše
+atribute (trenutni privremeni opseg `0xE000–0xE5FF`):
+
+```asm
+; oboj ćeliju (0,0): pozadina=2(crvena) prednja=15(papir), ostalo podrazumevano
+        ld      a,1
+        out     (0x80),a
+        ld      hl,0xE000
+        ld      (hl),0x2F
+        ret
+```
+
+### Učitavanje `.gtp` datoteke
+- U web TV-u: **Load .GTP**, izaberi datoteku iz `GALAKSIJA2/SOFTWARE/`
+  (uključeno je 57 klasičnih programa + `AYTEST.GTP` test zvuka +
+  `JumpingJack2.gtp` i `TetrisPlus2.gtp`, remake verzije sa bojama i zvukom)
+  ili `GALAKSIJA2/SOFTWARE 2.0/` (2.0 programi `AYTEST.GTP`,
+  `JumpingJack2.gtp` i `TetrisPlus2.gtp`), ili sopstveni `.gtp`.
+- `TetrisPlus2.gtp` je originalni Tetris Plus (1988) prerađen za Galaksiju
+  2.0: obojeno polje/UI (port `0x80` 3-band režim + atributi), trokanalna
+  YM2149 muzika i zvučni efekti za pomeranje, rotaciju, pad, zaključavanje,
+  brisanje linije, nivo i kraj igre. BRK izlazi i vraća originalne atribute,
+  port 0x80 i AY stanje.
+- Pregledač parsira GTP blokove (stari jednostruki i moderni višestruki),
+  upisuje RAM preko USB protokola, pokreće BASIC warm start (`0x0317`), a
+  zatim ukucaš `RUN` + `Enter`.
+- Alati za `.GTP` iz zajednice: `bin2gtp` / `gtp2wav` iz `jl-uboot-tool` i
+  `mejs/galaksija`; vidi i `z88dk` cilj za Galaksiju.
+
+### Provera kompatibilnosti sa Galaksijom 1
+Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
+1. Boot animacija se završava do originalnog `@'READY`.
+2. `PRINT 1+1` → `2`; unos programa/LIST/RUN radi.
+3. Učitaj i pokreni bar jedan pravi `.gtp` iz `SOFTWARE/`.
+4. Radi i stari put bez boje ako si dirao video/atribute
+   (`OUT (0x80),A` sa bitom 0 = 0 daje mono prikaz).
+
+---
+
+## 7. Planirani programerski API-ji (još nisu implementirani)
+
+Kada budu gotovi, ovaj priručnik će dobiti tačne registre i adrese pomoćnih
+rutina:
+- **BASIC zvuk**: `SOUND`/`PLAY` naredbe u 2.0 ROM-u (niski nivo YM2149
+  portova je već dostupan; vidi §5).
+- **Skladištenje**: portovi Galaksija 2.0 flash diska i ROM rutine
+  (`SAVE`/`OLD`/`DIR`/`ERASE`), uz originalnu podršku za kasetu.
+- **BASIC 2.0 ROM ekstenzija**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
+  naredbe za skladištenje, sa dokumentovanim ulaznim tačkama u dodatnom/banked
+  ROM-u.
+- **Koliziono slobodan I/O opseg za atribute boje** (umesto `0xE000–0xE5FF`).
+
+Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
+hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj
+Z80 test usklađenosti.

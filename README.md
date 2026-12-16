@@ -1,0 +1,222 @@
+# Galaksija 2.0 — RP2040 USB emulator
+
+Project requirements: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) ·
+Hardware contract: [`docs/SPEC.md`](docs/SPEC.md) ·
+Programming guide (English): [`docs/PROGRAMMING.md`](docs/PROGRAMMING.md) ·
+Serbian manual [`docs/PROGRAMMING.sr.md`](docs/PROGRAMMING.sr.md) (HTML version:
+`web/PROGRAMMING.HTML` / `PROGRAMMING.HTML` on the `GALAKSIJA2` drive)
+
+First working milestone of the "parallel universe Galaksija 2.0" project:
+the RP2040-Zero runs a Galaksija 1-compatible emulator and exposes it to a
+PC over native USB CDC. A browser Web Serial app acts as the screen,
+keyboard and (later) sound card.
+
+## What works now
+
+- **Onboard WS2812 status LED** (GP16, hardware PIO timing):
+  - **blue breathing** = waiting for the USB/web app connection
+  - **rainbow** = boot animation playing (power-on/reset)
+  - **green** = emulator running / ready
+  - **yellow blink** = loading a `.GTP` program
+- **1986-style power-on animation** (4 s, 200 frames at 50 Hz): starfield,
+  rotating spiral galaxy drawn with Galaksija block graphics, "GALAKSIJA II"
+  logo reveal, "RAČUNAR U VAŠOJ KUĆI" / "1986", animated LOADING BASIC bar
+  and "16K OK", then hands off to the original Galaksija ROM. It plays when
+  a browser connects to the USB port and replays on **Reset machine**.
+
+
+- Z80A (MIT `superzazu/z80` core) at 3.072 MHz, 50 Hz frame interrupt
+  (61440 T-states/frame).
+- **YM2149 sound** (ports `0x00`/`0xBE` register select, `0x01`/`0xBF` data
+  write, 3.072 MHz clock): 3 tone channels, noise, envelope; 22050 Hz signed
+  16-bit mono PCM streamed over USB `RSP_AUDIO 0x84` and played via WebAudio.
+  Test with `SOFTWARE/AYTEST.GTP` or ROM B `OUT` commands (see
+  `docs/PROGRAMMING.sr.md`).
+- **Galaksija 1 backward compatibility:** original ROM A (4 KB at `0x0000`),
+  ROM B (4 KB at `0x1000`), original 8x13 character font, 54-key keyboard
+  matrix at `0x2000+code`, original screen at `0x2800-0x29FF`. Galaksija 1
+  base RAM stays at `0x2800-0x3FFF` (6 KB); the realistic 1986 Galaksija 2.0
+  configuration fits **16 KB total SRAM** at `0x2800-0x67FF`. Boots to the
+  original `READY` prompt (tinted rainbow on the TV); BASIC programs run
+  (`PRINT 1+1`, `SAVE`/`LIST`, etc.).
+- USB CDC protocol: 512-byte 32x16 screen frames from RP2040 to PC,
+  2-byte key press/release events and reset from PC to RP2040.
+- Browser client (`web/`) renders the 256x208 monochrome screen with the
+  original font and forwards PC keyboard input.
+
+Milestone 1 was mono/text only. Milestone 2 starts the **Galaksija 2.0
+colour extension** (opt-in, so original Galaksija 1 ROMs and software keep
+running unchanged by default):
+
+- **I/O port `0x80`**: bit 0 = colour mode enable (reset default `1`), bit 1
+  = 3-band foreground mode (reset default `0`), bit 2 = right-half foreground
+  override (reset default `0`). Bit 0 off gives legacy mono; bit 1 on gives
+  tricolour cells (top/middle/bottom glyph pixel bands); bit 2 splits each cell
+  left/right using the tertiary plane. Old Galaksija 1 software never touches
+  this port or the attribute RAM, so it runs unchanged.
+- **Colour attribute RAM `0xE000-0xE5FF`**: three 512-byte planes, one entry per
+  32x16 character cell. Primary `0xE000-0xE1FF` = `(bg << 4) | fg_top`,
+  secondary `0xE200-0xE3FF` = `(fg_bottom << 4) | fg_middle`, tertiary
+  `0xE400-0xE5FF` = right-half foreground (low nibble); reset primary `0x0F`,
+  secondary `0xFF`, tertiary `0x0F`.
+  With bit 1 set, glyph rows 0-3/4-8/9-12 use top/middle/bottom foreground
+  colours; with bit 2 set, glyph columns 4-7 use the tertiary foreground
+  (one cell can be yellow/red/blue both vertically and left/right).
+- **16-colour "Jadran 16" palette** (UX-tuned, classic 0-7 normal for
+  backgrounds/dim, 8-15 bright for foreground):
+  0 void `#0A0D12`, 1 blue `#1F4E9E`, 2 red `#A83232`, 3 magenta `#7D3C98`,
+  4 green `#2F7D4F`, 5 cyan `#1B7F8C`, 6 ochre `#B8861B`, 7 parchment `#B8B0A0`,
+  8 slate `#4A5362`, 9 sky `#5B8CFF`, 10 coral `#FF6B63`, 11 orchid `#D58AFF`,
+  12 mint `#5FD98A`, 13 cyan `#4FD8E5`, 14 sunflower `#FFD166`,
+  15 paper `#FFF4DC`.
+  Paper on void = 17.8:1; bright colours 9-15 are 6.1-13.5:1 on void;
+  paper on normal colours 1-5 is 4.3-7.3:1 for readable inverse cells.
+  Default attribute at reset is `0x0F` (paper white on void).
+- **Video frame `0x82`**: 512 chars + 512 primary + 512 secondary + 512
+  tertiary attributes + 1 flags byte (bit 0 = colour, bit 1 = 3-band fg,
+  bit 2 = right-half override). Browser renders both mono and colour modes.
+- The web client's **Color test** button toggles a test pattern by writing
+  the extension's mode/attributes from firmware; later Galaksija 2.0 BASIC
+  commands / Z80 programs will use the same port and attribute RAM directly.
+
+YM2149 sound is implemented (see above). Still planned: hi-res/bitmap mode,
+flash disk, BASIC 2.0 ROM extensions.
+
+## Flash the RP2040-Zero
+
+1. Hold **BOOT** on the RP2040-Zero, plug in USB (or tap RESET while holding
+   BOOT) so the `RPI-RP2` drive appears.
+2. Copy `galaksija2.uf2` to `RPI-RP2`.
+3. The board reboots as **Galaksija 2.0** (USB CDC, `2e8a:000a`).
+   It does not expose a serial console; use the web client.
+
+The old LED/switch firmware and FM-1 Transporter are unaffected in flash
+until reflashed; the switch on GP0/GP1 is ignored by this firmware.
+
+## Use it from the PC (self-contained on the RP2040)
+
+The RP2040 enumerates as **two USB devices at once**:
+- a **CDC serial port** (`Galaksija 2.0`, COMx / `/dev/ttyACM0`) for the
+  video/keyboard protocol
+- a **read-only USB Mass Storage drive** labelled **`GALAKSIJA2`** (512 KiB
+  FAT12), exposing the web app itself (`INDEX.HTM`, `APP.JS`, `FONTDATA.JS`,
+  `README.TXT`) plus **`SOFTWARE/`** with 57 classic Galaksija `.gtp` programs
+  (Arcade / MiscGames / Misc / Plus collections, with long filenames) plus
+  `AYTEST.GTP` (YM2149 test tone), `JumpingJack2.gtp` and `TetrisPlus2.gtp`
+  (colour + YM2149 remakes), and a separate **`SOFTWARE 2.0/`** folder
+  with the 2.0-only programs (`AYTEST.GTP`, `JumpingJack2.gtp`,
+  `TetrisPlus2.gtp`).
+
+So no local server or Python is needed:
+1. Plug in the RP2040-Zero.
+2. Open **`INDEX.HTM`** from the `GALAKSIJA2` drive in **Chrome, Chromium
+   or Edge** (Web Serial works from `file://` in Chrome/Edge).
+3. It auto-connects if browser permission was already granted; otherwise
+   click the TV screen and pick the `Galaksija 2.0` serial port.
+4. The boot animation plays, then original `@'READY` appears.
+
+For development, the same web app also works over localhost:
+
+```bash
+cd ~/Code/galaksija-2/web
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+The drive image is generated from `web/` by `python3 tools/make_webimg.py`
+(rebuild firmware after changing web files).
+
+### Loading software (.GTP)
+
+Use the **Load .GTP** button in the web client and pick a Galaksija tape
+program (`.GTP`) — or pick one from the **`GALAKSIJA2/SOFTWARE/`** folder on
+the RP2040's own USB drive (57 classic programs included, e.g.
+`TetrisPlus.gtp`, `PacManPlus.gtp`, `ManicMiner.gtp`, `GalaktickiRat.gtp`,
+`JumpingJack.gtp`, `InspektorSpiridon.gtp`, `SuperSah.gtp`, ... plus
+`AYTEST.GTP`, **`JumpingJack2.gtp`** (row colours, tricolour Jack, 3-channel
+music + SFX) and **`TetrisPlus2.gtp`** (Tetris Plus with colour playfield,
+3-channel music and move/rotate/drop/line/game-over sound effects)).
+The browser parses the GTP blocks (name block + load/start address + data),
+streams the bytes to the RP2040 via `CMD_WRITE_MEM` (128-byte chunks with
+ACKs), injects them into emulated RAM, then sends `CMD_WARM_START` (jumps to
+BASIC warm start `0x0317`). After loading, the screen returns to `READY`;
+type **`RUN`** and press **Enter** (most games are BASIC programs with
+machine code attached; a few machine-code-only programs may need their own
+entry command). Original Galaksija 1 software runs in the same original
+memory map.
+
+### Keyboard mapping
+
+| PC | Galaksija |
+|---|---|
+| `A-Z` (either case) | A-Z (Galaksija 1 has no lowercase) |
+| `0-9` | 0-9 |
+| `; : , = . /` and shifted `! " # $ % & ( ) + * < - > ? _` | original symbol keys |
+| `Enter` | RET |
+| `Backspace` or `←` | left arrow (delete char) |
+| `↑ ↓ →` | arrow keys |
+| `Esc` | BRK (break program) |
+| `Delete` | DEL |
+| `Insert` | REPT (autorepeat) |
+| `F1` | LIST/STOP |
+| `Alt+C / S / Z / X` (or type č ć š ž) | Ć / Š / Ž / Č (via Shift) |
+
+The **Reset machine** button sends a hard reset to the RP2040 emulator.
+
+## Project layout
+
+```
+firmware/
+  CMakeLists.txt
+  src/main.c            USB CDC protocol + dual-core glue
+  src/emu.c/.h          Galaksija 1 memory map, keyboard, 50 Hz frames
+  src/roms.h            embedded ROM A/B + 8x13 font (from assets/)
+  src/z80.c/.h          MIT Z80 core (superzazu/z80)
+  src/usb_descriptors.c
+  src/tusb_config.h
+  src/msc_disk.c        read-only USB drive callbacks
+  src/webimg.h          128 KiB FAT12 image (generated)
+web/
+  index.html            EI Niš "Spektra Kolor" TV UI
+  app.js                Web Serial protocol, key mapping, renderer
+  fontdata.js           base64 font (works from file://)
+  font8.bin             128 glyphs x 13 rows, 1 bpp
+  README.txt            instructions shown on the USB drive
+tools/
+  make_webimg.py        builds assets/web.img + firmware/src/webimg.h
+assets/
+  rom_a.bin, rom_b.bin, font8.bin, web.img
+galaksija2.uf2          built firmware
+```
+
+## Rebuild
+
+Uses pico-sdk 2.2.0 and arm-none-eabi-gcc (in this session the toolchain is
+in `/tmp/opencode/fm1build`):
+
+```bash
+export PATH=/tmp/opencode/fm1build/tc/usr/bin:$PATH
+export PICO_SDK_PATH=/tmp/opencode/fm1build/sdk
+python3 tools/make_webimg.py          # after any web/ change
+cmake -S firmware -B /tmp/opencode/galaksija2-build -G Ninja -DPICO_BOARD=pico
+ninja -C /tmp/opencode/galaksija2-build
+cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
+```
+
+## USB protocol (v1)
+
+Frames: `A5 5A type len_lo len_hi payload... checksum`
+(checksum = sum of `type`, both length bytes and payload, mod 256).
+
+- `0x01 KEY` (2 bytes): `[key_code 1..53, down 0/1]` PC → RP2040
+- `0x02 RESET` (0 bytes) PC → RP2040
+- `0x03 COLOR_DEMO` (0 bytes) PC → RP2040: toggle colour test pattern
+- `0x04 WRITE_MEM` (2..130 bytes): `[addr_lo, addr_hi, data...]` PC → RP2040
+- `0x05 WARM_START` (0 bytes) PC → RP2040: jump to BASIC warm start
+- `0x81 SCREEN` (512 bytes) legacy mono frame
+- `0x82 VIDEO` (2049 bytes) RP2040 → PC: 512 chars (`0x2800..0x29FF`),
+  512 primary attributes (`0xE000..0xE1FF`), 512 secondary attributes
+  (`0xE200..0xE3FF`), 512 tertiary attributes (`0xE400..0xE5FF`), 1 flags byte
+  (bit 0 = colour mode, bit 1 = 3-band fg, bit 2 = right-half override)
+- `0x83 ACK` (1 byte, 0 = ok) RP2040 → PC after each memory write
+- `0x84 AUDIO` (even length) RP2040 → PC: signed 16-bit LE mono PCM, 22050 Hz

@@ -1,0 +1,288 @@
+# Programming Galaksija 2.0
+
+This guide covers writing software for the Galaksija 2.0 reference emulator.
+It describes what works **now** and clearly marks what is still planned.
+Read `docs/SPEC.md` and `docs/REQUIREMENTS.md` before adding a new
+hardware-visible feature.
+
+---
+
+## 1. What currently runs
+
+- **Galaksija 1 ROM A + ROM B + character ROM**: original BASIC, monitor,
+  assembler/disassembler, cassette routines.
+- **Original memory map and timing** (Z80A @ 3.072 MHz, 50 Hz IRQ).
+- **Colour mode** (2.0 extension, enabled by default).
+- **Sound**: YM2149 PSG at 3.072 MHz (3 tone channels, noise, envelope);
+  host playback via USB WebAudio; drive it with ROM B `OUT` commands.
+- 50 Hz frame timing (61440 T-states per frame).
+
+Not implemented yet (do not rely on these from programs):
+- BASIC `SOUND`/`PLAY` commands (the YM2149 hardware/ports work)
+- 2.0 flash-disk storage API (`SAVE`/`OLD` on flash) — original cassette
+  routines exist, and browser **Load .GTP** injects programs via the emulator
+  transport only
+- BASIC 2.0 extension ROM (`COLOR`, `PLOT`, etc. commands)
+- Hi-res/bitmap video mode
+
+---
+
+## 2. Machine map
+
+| Range | Use |
+|---|---|
+| `0x0000–0x0FFF` | ROM A (original OS / video routine / BASIC) |
+| `0x1000–0x1FFF` | ROM B (original extra BASIC, assembler, monitor) |
+| `0x2000–0x27FF` | peripherals; keyboard keys at `0x2000 + key_code` |
+| `0x2800–0x29FF` | video RAM: 512 chars, row-major 32×16 |
+| `0x2A00–0x3FFF` | Galaksija 1 base RAM (system variables, BASIC program) |
+| `0x4000–0x67FF` | Galaksija 2.0 extra RAM: 16 KB total SRAM at `0x2800–0x67FF` |
+| `0xE000–0xE5FF` | **provisional** colour attribute RAM, 3 planes (see §4) |
+
+BASIC warm-start entry: `PC = 0x0317` (emulator uses this after loading a `.gtp`).
+
+### Keyboard
+A key is pressed when reading its address returns bit 0 = 0 (`0xFE`), released
+`0xFF`. Codes (write/read `0x2000 + code`):
+
+| Code | Key | Code | Key | Code | Key |
+|---|---|---|---|---|---|
+| 1–26 | A–Z | 27 | Up | 28 | Down |
+| 29 | Left | 30 | Right | 31 | Space |
+| 32–41 | 0–9 | 42 | `;` | 43 | `:` |
+| 44 | `,` | 45 | `=` | 46 | `.` |
+| 47 | `/` | 48 | RET | 49 | BRK |
+| 50 | REPT | 51 | DEL | 52 | LIST |
+| 53 | SHIFT | | | | |
+
+Shift+letter in the original ROM gives Serbian Latin:
+`SHIFT+X` = Č (0x5B), `SHIFT+C` = Ć (0x5C), `SHIFT+Z` = Ž (0x5D),
+`SHIFT+S` = Š (0x5E); there is no Đ in the original charset.
+Shifted digits/symbol keys are handled by ROM A.
+
+---
+
+## 3. Screen and character set
+
+- 32 columns × 16 rows, 8×13 character cells = 256×208 pixels, displayed in
+  4:3 like the original PAL TV.
+- Each screen byte at `0x2800 + row*32 + col`:
+  - `0x20–0x7E` normal ASCII-like characters (uppercase only originally)
+  - `0x5B–0x5E` = Č, Ć, Ž, Š
+  - `0x80–0xBF` = 2×3 block graphics in one character cell:
+    `code = 0x80 | mask`, bits `0`=top-left, `1`=top-right, `2`=middle-left,
+    `3`=middle-right, `4`=bottom-left, `5`=bottom-right.
+    Example: `0x80 | 0x01 = 0x81` top-left block; `0xBF` full block;
+    `0x80` empty.
+- Character glyphs come from the embedded 8×13 font (originally 128 glyphs);
+  block pixels are 4 px wide (2 per cell) and 4/5/4 px tall for the 3 rows.
+
+---
+
+## 4. Colour mode
+
+- **Control port `0x80`** (reset value `1`):
+  - bit 0 = 1 enables 2.0 colour attributes; 0 = legacy monochrome view.
+  - bit 1 = **3-band foreground mode** (tricolour cells), reset 0.
+    Use `3` to enable colour + tricolour.
+  - bit 2 = **right-half foreground override**, reset 0. When set, glyph
+    pixel columns 4–7 use the tertiary attribute plane; columns 0–3 keep the
+    band colour. Use `7` for colour + 3-band + right-half split.
+- **Primary attributes**: 512 bytes, one per 8×13 character cell, row-major
+  32×16: `attr = (background << 4) | fg_top`, nibbles are palette 0–15.
+  Reset to `0x0F` (paper white on void).
+- **Secondary attributes**: 512 bytes at `0xE200–0xE3FF`, one per cell:
+  `attr2 = (fg_bottom << 4) | fg_middle`; reset to `0xFF`.
+  With port bit 1 = 0 every pixel row uses `fg_top` (plain 2-colour cell).
+  With bit 1 = 1, glyph pixel rows 0–3 use `fg_top`, rows 4–8 use `fg_middle`
+  and rows 9–12 use `fg_bottom`. Background is shared. These bands line up
+  with the 3 block-graphics rows, so one cell can show three colours
+  (e.g. yellow head, red body, blue pants).
+- **Tertiary attributes**: 512 bytes at `0xE400–0xE5FF`, one per cell: low
+  nibble = foreground colour for glyph pixel columns 4–7 (right 4 px block
+  column); high nibble reserved (0). Reset low nibble to `15` (`0x0F`). Used
+  only when port `0x80` bit 2 = 1; ignored otherwise. Combined with bit 1 it
+  splits a cell both into 3 vertical bands and left/right halves — e.g. a
+  lying-down 3-block sprite with yellow head, red body and blue pants across
+  two cells.
+- Attributes are always present; original Galaksija 1 software simply never
+  touches them, so it displays in the default paper-white-on-void colour look.
+
+### Jadran 16 palette (fixed hardware palette)
+
+| # | Name | RGB | # | Name | RGB |
+|---|---|---|---|---|---|
+| 0 | void | `#0A0D12` | 8 | slate | `#4A5362` |
+| 1 | blue | `#1F4E9E` | 9 | sky | `#5B8CFF` |
+| 2 | red | `#A83232` | 10 | coral | `#FF6B63` |
+| 3 | magenta | `#7D3C98` | 11 | orchid | `#D58AFF` |
+| 4 | green | `#2F7D4F` | 12 | mint | `#5FD98A` |
+| 5 | cyan | `#1B7F8C` | 13 | cyan | `#4FD8E5` |
+| 6 | ochre | `#B8861B` | 14 | sunflower | `#FFD166` |
+| 7 | parchment | `#B8B0A0` | 15 | paper | `#FFF4DC` |
+
+Normal colours 0–7 work well as backgrounds with paper foreground; bright
+colours 8–15 work well as foreground on void (all ≥ 6:1 contrast).
+
+### Current attribute access — provisional
+
+The emulator currently maps attributes at **`0xE000–0xE1FF`** (primary),
+**`0xE200–0xE3FF`** (secondary bands) and **`0xE400–0xE5FF`** (tertiary
+right-half override):
+
+```asm
+; Enable colour mode and set cell (col 0,row 0) to bright paper on blue
+        ld      a,1
+        out     (0x80),a       ; enable colour mode (bit 1 = 0)
+        ld      hl,0xE000
+        ld      (hl),0x1F      ; bg = 1 (blue), top fg = 15 (paper)
+
+; Tricolour cell: yellow top, red middle, blue bottom on void
+        ld      a,3
+        out     (0x80),a       ; enable colour + 3-band foreground mode
+        ld      hl,0xE000
+        ld      (hl),0x0E      ; bg = 0 (void), top fg = 14 (sunflower)
+        ld      hl,0xE200
+        ld      (hl),0x9A      ; bottom fg = 9 (sky), middle fg = 10 (coral)
+
+; Right-half override: set cell right 4 px column to yellow
+        ld      a,7
+        out     (0x80),a       ; colour + 3-band + right-half override
+        ld      hl,0xE400
+        ld      (hl),0x0E      ; right-half foreground = 14 (sunflower)
+```
+
+**Portability warning:** `0xE000–0xE5FF` collides with a fully expanded 54 KB
+original Galaksija RAM expansion. `docs/SPEC.md` requires moving the three
+512-byte attribute planes to a collision-free I/O port aperture before the 2.0
+hardware contract is frozen. New portable 2.0 software should wait for that
+aperture and use a helper/ROM routine rather than hard-coding `0xE000`.
+
+---
+
+## 5. Sound — YM2149
+
+Hardware contract: Yamaha **YM2149** (AY-3-8910 register-compatible PSG),
+clocked at **3.072 MHz** (CPU clock).
+
+- **Port `0x00` (alias `0xBE`)**: register select (write)
+- **Port `0x01` (alias `0xBF`)**: register data write (reads return `0xFF`)
+- Registers reset to `0` (silent); sound is mono, mixed from 3 channels.
+
+| Reg | Use |
+|---|---|
+| R0/R1 | channel A tone period (12-bit fine/coarse) |
+| R2/R3 | channel B tone period |
+| R4/R5 | channel C tone period |
+| R6 | noise period (5-bit) |
+| R7 | mixer: bits 0–2 = tone disable A/B/C, bits 3–5 = noise disable A/B/C |
+| R8–R10 | volume A/B/C: bits 0–3 = level 0–15, bit 4 = use envelope |
+| R11/R12 | envelope period (16-bit fine/coarse) |
+| R13 | envelope shape (CONT 8, ATT 4, ALT 2, HOLD 1) |
+| R14/R15 | I/O ports (stored, not wired) |
+
+Frequencies: tone `f = clock / (16 × TP)` (TP=0 treated as 1);
+noise shift `f = clock / (16 × NP)`; envelope 32 half-steps of
+`8 × EP` clocks each. Example: TP=436 → ~440 Hz at 3.072 MHz.
+
+### Test tone from BASIC
+
+ROM B provides `OUT port,value`. Initialise ROM B first with `A=USR(4096)`
+(one-time per reset), then at `READY`:
+
+```basic
+A=USR(4096)
+OUT 0,7
+OUT 1,254
+OUT 0,8
+OUT 1,15
+OUT 0,0
+OUT 1,180
+OUT 0,1
+OUT 1,1
+```
+
+R7=254 (0xFE) enables tone A only; R8=15 sets volume max; R0=180 + R1=1 gives
+TP=436 (~440 Hz). Mute with:
+
+```basic
+OUT 0,8
+OUT 1,0
+```
+
+Make sure the browser tab has been clicked or a key pressed at least once so
+WebAudio is allowed to start. The emulator sends 22050 Hz 16-bit mono PCM over
+USB `RSP_AUDIO (0x84)` to the TV page; a real machine uses the YM2149 analog
+output through an amp/speaker.
+
+---
+
+## 6. Writing and running a test program
+
+### In BASIC
+Boot (or click **Reset** in the web TV), type at `READY`:
+```basic
+10 PRINT "HELLO GALAKSIJA 2.0"
+20 GOTO 10
+RUN
+```
+Original BASIC commands (`PRINT`, `INPUT`, `IF/ELSE`, `FOR/NEXT`, `GOTO`,
+`CALL/RETURN`, `DOT`, `UNDOT`, `HOME`, `LIST`, `SAVE`, `OLD`, ...) are the
+Galaksija 1 set. Lowercase is not in the original character ROM.
+
+### Color attribute quick test (Z80 machine code)
+
+There is not yet a BASIC `COLOR` command. A Z80 test program can write
+attributes directly (current provisional `0xE000–0xE5FF` aperture):
+
+```asm
+; paint cell (0,0) background=2(red) fg=15(paper), everything else default
+        ld      a,1
+        out     (0x80),a
+        ld      hl,0xE000
+        ld      (hl),0x2F
+        ret
+```
+
+### Loading `.gtp`
+- In the browser TV: **Load .GTP**, choose a file from
+  `GALAKSIJA2/SOFTWARE/` (57 classic programs + `AYTEST.GTP` sound test +
+  `JumpingJack2.gtp` / `TetrisPlus2.gtp` colour+sound remakes included) or
+  `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only `AYTEST.GTP`, `JumpingJack2.gtp`
+  and `TetrisPlus2.gtp`), or your own `.gtp`.
+- `TetrisPlus2.gtp` is the original 1988 Tetris Plus rebuilt for
+  Galaksija 2.0: coloured playfield/UI (port `0x80` 3-band mode + attribute
+  planes), 3-channel YM2149 Korobeiniki-style music, and SFX for move,
+  rotate, hard drop, lock, line clear, level up and game over. BRK exits and
+  restores original attributes/port 0x80/AY state.
+- The browser parses GTP blocks (legacy single-block and modern multi-block),
+  writes RAM through the USB protocol, warm-starts BASIC (`0x0317`), then
+  you type `RUN` + `Enter`.
+- `.GTP` tooling from the community: `bin2gtp` / `gtp2wav` from `jl-uboot-tool`
+  and `mejs/galaksija`; see also `z88dk`'s Galaksija target.
+
+### Testing Galaksija 1 compatibility
+Before calling a program/firmware change done, verify:
+1. Boot animation finishes to original `@'READY`.
+2. `PRINT 1+1` → `2`; program entry/LIST/RUN works.
+3. Load and run at least one real `.gtp` from `SOFTWARE/`.
+4. Legacy colour-off path works if you touched video/attributes
+   (`OUT (0x80),A` with bit 0 = 0 gives mono rendering).
+
+---
+
+## 7. Planned programming APIs (not implemented yet)
+
+When these land, this guide will be updated with exact registers and helper
+addresses:
+- **BASIC sound**: `SOUND`/`PLAY` commands in the 2.0 ROM (low-level YM2149
+  ports are already available; see §5).
+- **Storage**: Galaksija 2.0 flash disk ports and ROM routines
+  (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
+- **BASIC 2.0 ROM extension**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
+  storage commands, with documented entry points in extra/banked ROM.
+- **Collision-free colour attribute I/O aperture** (replacing `0xE000–0xE5FF`).
+
+Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
+hardware-visible interface first, implement it in the emulator core, and add a
+Z80 conformance test.

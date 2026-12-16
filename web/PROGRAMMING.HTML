@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>Galaksija 2.0 — Programerski priručnik</title>
+<style>
+:root { --bg:#0d0b09; --panel:#17130f; --line:#3d3124; --text:#e8dcc4;
+        --dim:#a89474; --accent:#f2c46d; --code:#0a0d12; }
+* { box-sizing: border-box; }
+html, body { margin:0; min-height:100%; }
+body { background: radial-gradient(ellipse at 50% 10%, #211a12 0%, var(--bg) 60%);
+       color: var(--text); font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+       line-height: 1.6; padding: 24px 16px 60px; }
+.wrap { max-width: 940px; margin: 0 auto; }
+header { border:1px solid var(--line); border-radius:12px; padding:20px 24px 16px;
+         background: linear-gradient(180deg,#1c1711,#120f0c); margin-bottom:20px;
+         box-shadow: 0 12px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,235,200,.08); }
+.brand { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
+.brand .ei { background:#c0261f; color:#fff; font-weight:800; font-style:italic;
+             padding:2px 8px; border-radius:2px; letter-spacing:.06em; }
+.brand .nis { color:#cfc9be; font-weight:700; letter-spacing:.16em; font-size:13px; }
+h1 { margin: 6px 0 2px; font-size: clamp(24px, 4vw, 38px); letter-spacing:.06em;
+     text-transform: uppercase; color: var(--accent); }
+.sub { color: var(--dim); font-size: 13px; letter-spacing:.04em; }
+nav.toc { background: var(--panel); border:1px solid var(--line); border-radius:10px;
+          padding: 12px 18px; margin-bottom: 24px; font-size: 14px; }
+nav.toc b { color: var(--accent); display:block; margin-bottom:4px; letter-spacing:.1em;
+            text-transform: uppercase; font-size: 11px; }
+nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+nav.toc a { color: var(--text); text-decoration: none; }
+nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+main { background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 240px);
+       border: 1px solid var(--line); border-radius: 12px; padding: 8px 28px 28px; }
+h2 { margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+     color: var(--accent); font-size: 21px; letter-spacing:.04em; }
+h3 { margin: 22px 0 8px; color: #ffd98a; font-size: 16px; letter-spacing:.03em; }
+p { margin: 10px 0; }
+strong { color: #fff2d6; }
+a { color: #8fc4ff; }
+code { font-family: "DejaVu Sans Mono", "Liberation Mono", ui-monospace, monospace;
+       font-size: 0.92em; background: #1e1913; border: 1px solid #3a2f22;
+       border-radius: 4px; padding: 1px 5px; color: #ffe1a3; }
+pre { background: var(--code); border: 1px solid #2c3648; border-radius: 8px;
+      padding: 14px 16px; overflow-x: auto; }
+pre code { background: transparent; border: 0; padding: 0; color: #dfe9ff;
+           font-size: 13px; line-height: 1.5; }
+table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+th, td { border: 1px solid #3a2f22; padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: #211a13; color: var(--accent); font-weight: 600; }
+tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
+ul, ol { padding-left: 22px; }
+li { margin: 4px 0; }
+footer { margin-top: 24px; color: var(--dim); font-size: 12px; text-align:center; }
+@media (max-width: 640px) {
+  main { padding: 4px 16px 20px; }
+  nav.toc ol { columns: 1; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><span class="ei">EI</span><span class="nis">NIŠ</span></div>
+  <h1>Galaksija 2.0</h1>
+  <div class="sub">Programerski priručnik · RP2040 referentna mašina · 1986. paralelni univerzum</div>
+</header>
+<nav class="toc"><b>Sadržaj</b><ol><li><a href="#1-ta-trenutno-radi">1. Šta trenutno radi</a></li><li><a href="#2-mapa-ma-ine">2. Mapa mašine</a></li><li><a href="#3-ekran-i-skup-znakova">3. Ekran i skup znakova</a></li><li><a href="#4-re-im-boje">4. Režim boje</a></li><li><a href="#5-zvuk-ym2149">5. Zvuk — YM2149</a></li><li><a href="#6-pisanje-i-pokretanje-test-programa">6. Pisanje i pokretanje test programa</a></li><li><a href="#7-planirani-programerski-api-ji-jo-nisu-implementirani">7. Planirani programerski API-ji (još nisu implementirani)</a></li></ol></nav>
+<main>
+<p>Ovaj priručnik opisuje pisanje programa za referentni emulator Galaksije 2.0. Opisuje šta radi <strong>trenutno</strong> i jasno označava šta je još u planu. Pre dodavanja nove hardverski vidljive osobine pročitaj <code>docs/SPEC.md</code> i <code>docs/REQUIREMENTS.md</code>.</p>
+<hr>
+<h2 id="1-ta-trenutno-radi">1. Šta trenutno radi</h2>
+<ul><li><strong>Galaksija 1 ROM A + ROM B + karakter ROM</strong>: originalni BASIC, monitor, asembler/disasembler, rutine za kasetu.</li><li><strong>Originalna mapa memorije i tajming</strong> (Z80A @ 3.072 MHz, prekid na 50 Hz).</li><li><strong>Režim boje</strong> (2.0 ekstenzija, podrazumevano uključen).</li><li><strong>Zvuk</strong>: YM2149 PSG na 3.072 MHz (3 tonska kanala, šum, envelope); reprodukcija u pregledaču preko USB/WebAudio; upravljanje ROM B naredbom <code>OUT</code> (dok BASIC 2.0 <code>SOUND</code>/<code>PLAY</code> ne budu dodati).</li><li>Tajming od 50 Hz (61440 T-state po frejmu).</li></ul>
+<p>Još nije implementirano (ne računati na ovo iz programa):</p>
+<ul><li>BASIC naredbe <code>SOUND</code>/<code>PLAY</code> (YM2149 hardver/portovi već rade)</li><li>2.0 API za flash-disk skladištenje (<code>SAVE</code>/<code>OLD</code> na flash) — originalne kaseta rutine postoje, a <strong>Load .GTP</strong> u pregledaču ubacuje programe samo preko emulatorskog transporta</li><li>BASIC 2.0 ekstenzija ROM-a (<code>COLOR</code>, <code>PLOT</code> i dr.)</li><li>hi-res/bitmap video režim</li></ul>
+<hr>
+<h2 id="2-mapa-ma-ine">2. Mapa mašine</h2>
+<table><thead><tr><th>Opseg</th><th>Namena</th></tr></thead><tbody><tr><td><code>0x0000–0x0FFF</code></td><td>ROM A (originalni OS / video rutina / BASIC)</td></tr><tr><td><code>0x1000–0x1FFF</code></td><td>ROM B (originalni dodatni BASIC, asembler, monitor)</td></tr><tr><td><code>0x2000–0x27FF</code></td><td>periferije; tasteri na <code>0x2000 + kod_tastera</code></td></tr><tr><td><code>0x2800–0x29FF</code></td><td>video RAM: 512 znakova, po redovima 32×16</td></tr><tr><td><code>0x2A00–0x3FFF</code></td><td>osnovni RAM Galaksije 1 (sistemske promenljive, BASIC program)</td></tr><tr><td><code>0x4000–0x67FF</code></td><td>dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na <code>0x2800–0x67FF</code></td></tr><tr><td><code>0xE000–0xE5FF</code></td><td><strong>privremeno</strong> atributi boje, 3 ravni (vidi §4)</td></tr></tbody></table>
+<p>Ulazna tačka za BASIC warm start: <code>PC = 0x0317</code> (emulator je koristi posle učitavanja <code>.gtp</code> datoteke).</p>
+<h3 id="tastatura">Tastatura</h3>
+<p>Taster je pritisnut kada čitanje njegove adrese vrati bit 0 = 0 (<code>0xFE</code>), a otpušten kada vrati <code>0xFF</code>. Kodovi (adresa <code>0x2000 + kod</code>):</p>
+<table><thead><tr><th>Kod</th><th>Taster</th><th>Kod</th><th>Taster</th><th>Kod</th><th>Taster</th></tr></thead><tbody><tr><td>1–26</td><td>A–Z</td><td>27</td><td>Gore</td><td>28</td><td>Dole</td></tr><tr><td>29</td><td>Levo</td><td>30</td><td>Desno</td><td>31</td><td>Razmak</td></tr><tr><td>32–41</td><td>0–9</td><td>42</td><td><code>;</code></td><td>43</td><td><code>:</code></td></tr><tr><td>44</td><td><code>,</code></td><td>45</td><td><code>=</code></td><td>46</td><td><code>.</code></td></tr><tr><td>47</td><td><code>/</code></td><td>48</td><td>RET</td><td>49</td><td>BRK</td></tr><tr><td>50</td><td>REPT</td><td>51</td><td>DEL</td><td>52</td><td>LIST</td></tr><tr><td>53</td><td>SHIFT</td><td></td><td></td><td></td><td></td></tr></tbody></table>
+<p>Shift+slovo u originalnom ROM-u daje srpska latinična slova: <code>SHIFT+X</code> = Č (0x5B), <code>SHIFT+C</code> = Ć (0x5C), <code>SHIFT+Z</code> = Ž (0x5D), <code>SHIFT+S</code> = Š (0x5E); slovo Đ ne postoji u originalnom skupu znakova. Shiftovane cifre i simboli obrađuju se u ROM A.</p>
+<hr>
+<h2 id="3-ekran-i-skup-znakova">3. Ekran i skup znakova</h2>
+<ul><li>32 kolone × 16 redova, ćelije znakova 8×13 = 256×208 piksela, prikazano u odnosu 4:3 kao originalni PAL televizor.</li><li>Svaki bajt ekrana na <code>0x2800 + red*32 + kolona</code>:</li><li><code>0x20–0x7E</code> obični ASCII-ju slični znakovi (originalno samo velika slova)</li><li><code>0x5B–0x5E</code> = Č, Ć, Ž, Š</li><li><code>0x80–0xBF</code> = blok grafika 2×3 unutar jedne ćelije znaka: <code>kod = 0x80 | maska</code>, bitovi <code>0</code>=gore-levo, <code>1</code>=gore-desno, <code>2</code>=sredina-levo, <code>3</code>=sredina-desno, <code>4</code>=dole-levo, <code>5</code>=dole-desno. Primer: <code>0x80 | 0x01 = 0x81</code> gornji-levi blok; <code>0xBF</code> pun blok; <code>0x80</code> prazno.</li><li>Glifovi znakova dolaze iz ugrađenog fonta 8×13 (originalno 128 glifova); blok pikseli su široki 4 px (2 po ćeliji) i visoki 4/5/4 px za 3 reda.</li></ul>
+<hr>
+<h2 id="4-re-im-boje">4. Režim boje</h2>
+<ul><li><strong>Kontrolni port <code>0x80</code></strong> (vrednost na resetu <code>1</code>):</li><li>bit 0 = 1 uključuje 2.0 atribute boje; 0 daje staro monohromatsko prikazivanje.</li><li>bit 1 = <strong>režim prednje boje u 3 pojasa</strong> (trikolor ćelije), na resetu 0. Upis <code>3</code> uključuje boju + trikolor.</li><li>bit 2 = <strong>zamena prednje boje desne polovine</strong>, na resetu 0. Kada je uključen, pikseli kolona glifa 4–7 koriste tercijarne atribute; kolone 0–3 zadržavaju boju pojasa. Upis <code>7</code> uključuje boju + 3 pojasa + desnu polovinu.</li><li><strong>Primary atributi</strong>: 512 bajtova, po jedan za svaku ćeliju znaka 8×13, po redovima 32×16: <code>attr = (pozadina &lt;&lt; 4) | fg_gore</code>; niblovi su indeksi palete 0–15. Reset ih puni sa <code>0x0F</code> (papirno-belo na praznini).</li><li><strong>Sekundarni atributi</strong>: 512 bajtova na <code>0xE200–0xE3FF</code>, po jedan za ćeliju: <code>attr2 = (fg_dole &lt;&lt; 4) | fg_sredina</code>; reset ih puni sa <code>0xFF</code>. Sa bitom 1 = 0 svaki piksel red koristi <code>fg_gore</code> (obična dvobojna ćelija). Sa bitom 1 = 1, redovi piksela glifa 0–3 koriste <code>fg_gore</code>, redovi 4–8 <code>fg_sredina</code>, redovi 9–12 <code>fg_dole</code>. Pozadina je zajednička. Ovi pojasevi se poklapaju sa 3 reda blok grafike, pa jedna ćelija može prikazati tri boje (npr. žuta glava, crveno telo, plave pantalone).</li><li><strong>Tercijarni atributi</strong>: 512 bajtova na <code>0xE400–0xE5FF</code>, po jedan za ćeliju: donji nibl = prednja boja za piksele kolona glifa 4–7 (desna kolona blokova od 4 px); gornji nibl rezervisan (0). Reset postavlja donji nibl na <code>15</code> (<code>0x0F</code>). Koriste se samo kada je bit 2 porta <code>0x80</code> = 1; inače se ignorišu. Zajedno sa bitom 1 dele ćeliju i na 3 vertikalna pojasa i na levu/desnu polovinu — npr. ležeći lik od 3 bloka sa žutom glavom, crvenim telom i plavim pantalonama preko dve ćelije.</li><li>Atributi uvek postoje; originalni softver za Galaksiju 1 ih nikada ne dira, pa se prikazuje u podrazumevanom izgledu papirno-belo na tamnoj pozadini.</li></ul>
+<h3 id="paleta-jadran-16-fiksna-hardverska-paleta">Paleta Jadran 16 (fiksna hardverska paleta)</h3>
+<table><thead><tr><th>#</th><th>Naziv</th><th>RGB</th><th>#</th><th>Naziv</th><th>RGB</th></tr></thead><tbody><tr><td>0</td><td>void</td><td><code>#0A0D12</code></td><td>8</td><td>slate</td><td><code>#4A5362</code></td></tr><tr><td>1</td><td>plava</td><td><code>#1F4E9E</code></td><td>9</td><td>sky</td><td><code>#5B8CFF</code></td></tr><tr><td>2</td><td>crvena</td><td><code>#A83232</code></td><td>10</td><td>coral</td><td><code>#FF6B63</code></td></tr><tr><td>3</td><td>magenta</td><td><code>#7D3C98</code></td><td>11</td><td>orchid</td><td><code>#D58AFF</code></td></tr><tr><td>4</td><td>zelena</td><td><code>#2F7D4F</code></td><td>12</td><td>mint</td><td><code>#5FD98A</code></td></tr><tr><td>5</td><td>cyan</td><td><code>#1B7F8C</code></td><td>13</td><td>cyan</td><td><code>#4FD8E5</code></td></tr><tr><td>6</td><td>ochre</td><td><code>#B8861B</code></td><td>14</td><td>sunflower</td><td><code>#FFD166</code></td></tr><tr><td>7</td><td>parchment</td><td><code>#B8B0A0</code></td><td>15</td><td>paper</td><td><code>#FFF4DC</code></td></tr></tbody></table>
+<p>Normalne boje 0–7 dobro rade kao pozadina sa papirnom prednjom bojom; svetle boje 8–15 dobro rade kao prednja boja na praznini (sve ≥ 6:1 kontrast).</p>
+<h3 id="trenutni-pristup-atributima-privremeno">Trenutni pristup atributima — privremeno</h3>
+<p>Emulator trenutno mapira atribute na <strong><code>0xE000–0xE1FF</code></strong> (primarni), <strong><code>0xE200–0xE3FF</code></strong> (sekundarni pojasevi) i <strong><code>0xE400–0xE5FF</code></strong> (tercijarna zamena desne polovine):</p>
+<pre><code class="lang-asm">; Uključi režim boje i postavi ćeliju (kolona 0, red 0) na svetlo papirno
+; na plavoj pozadini
+        ld      a,1
+        out     (0x80),a       ; uključi režim boje (bit 1 = 0)
+        ld      hl,0xE000
+        ld      (hl),0x1F      ; pozadina = 1 (plava), prednja = 15 (papir)
+
+; Trikolor ćelija: žuto gore, crveno u sredini, plavo dole na praznini
+        ld      a,3
+        out     (0x80),a       ; uključi boju + prednju boju u 3 pojasa
+        ld      hl,0xE000
+        ld      (hl),0x0E      ; pozadina = 0, gornja prednja = 14 (sunflower)
+        ld      hl,0xE200
+        ld      (hl),0x9A      ; donja prednja = 9 (sky), srednja = 10 (coral)
+
+; Zamena desne polovine: postavi desnu kolonu od 4 px na žuto
+        ld      a,7
+        out     (0x80),a       ; boja + 3 pojasa + zamena desne polovine
+        ld      hl,0xE400
+        ld      (hl),0x0E      ; prednja desne polovine = 14 (sunflower)</code></pre>
+<p><strong>Upozorenje za prenosivost:</strong> <code>0xE000–0xE5FF</code> se sudara sa punom originalnom proširenom RAM memorijom od 54 KB. <code>docs/SPEC.md</code> zahteva premeštanje tri ravni atributa od po 512 bajtova na koliziono slobodan I/O port pre zamrzavanja 2.0 hardverskog ugovora. Novi prenosivi 2.0 softver treba da sačeka taj opseg i koristi pomoćnu/ROM rutinu umesto tvrdog kodiranja <code>0xE000</code>.</p>
+<hr>
+<h2 id="5-zvuk-ym2149">5. Zvuk — YM2149</h2>
+<p>Hardverski ugovor: Yamaha <strong>YM2149</strong> (AY-3-8910 kompatibilan model registara), takt <strong>3.072 MHz</strong> (isti kao CPU).</p>
+<ul><li><strong>Port <code>0x00</code> (alias <code>0xBE</code>)</strong>: izbor registra (upis)</li><li><strong>Port <code>0x01</code> (alias <code>0xBF</code>)</strong>: upis podatka u registar (čitanje vraća <code>0xFF</code>)</li><li>Registri se resetuju na <code>0</code> (tišina); zvuk je mono, zbir 3 kanala.</li></ul>
+<table><thead><tr><th>Reg</th><th>Namena</th></tr></thead><tbody><tr><td>R0/R1</td><td>period tona kanala A (12-bit fino/grubo)</td></tr><tr><td>R2/R3</td><td>period tona kanala B</td></tr><tr><td>R4/R5</td><td>period tona kanala C</td></tr><tr><td>R6</td><td>period šuma (5-bit)</td></tr><tr><td>R7</td><td>mikser: bitovi 0–2 = isključenje tona A/B/C, bitovi 3–5 = isključenje šuma</td></tr><tr><td>R8–R10</td><td>jačina A/B/C: bitovi 0–3 = nivo 0–15, bit 4 = koristi envelope</td></tr><tr><td>R11/R12</td><td>period envelope (16-bit fino/grubo)</td></tr><tr><td>R13</td><td>oblik envelope (CONT 8, ATT 4, ALT 2, HOLD 1)</td></tr><tr><td>R14/R15</td><td>I/O portovi (pamte se, nisu spojeni)</td></tr></tbody></table>
+<p>Frekvencije: ton <code>f = takt / (16 × TP)</code> (TP=0 se tretira kao 1); pomeranje šuma <code>f = takt / (16 × NP)</code>; envelope ima 32 polukoraka po <code>8 × EP</code> taktova. Primer: TP=436 → ~440 Hz na 3.072 MHz.</p>
+<h3 id="test-tona-iz-basic-a">Test tona iz BASIC-a</h3>
+<p>ROM B daje naredbu <code>OUT port,vrednost</code>. Prvo inicijalizuj ROM B sa <code>A=USR(4096)</code> (jednom posle svakog reseta), pa na <code>READY</code> ukucaj:</p>
+<pre><code class="lang-basic">A=USR(4096)
+OUT 0,7
+OUT 1,254
+OUT 0,8
+OUT 1,15
+OUT 0,0
+OUT 1,180
+OUT 0,1
+OUT 1,1</code></pre>
+<p>R7=254 (0xFE) uključuje samo ton kanala A; R8=15 postavlja maksimalnu jačinu; R0=180 + R1=1 daje TP=436 (~440 Hz). Utišaj sa:</p>
+<pre><code class="lang-basic">OUT 0,8
+OUT 1,0</code></pre>
+<p>Klikni u stranicu ili pritisni taster bar jednom da WebAudio dobije dozvolu. Emulator šalje 22050 Hz 16-bit mono PCM preko USB <code>RSP_AUDIO (0x84)</code> do TV stranice; prava mašina koristi analogni izlaz YM2149 kroz pojačalo/zvučnik.</p>
+<hr>
+<h2 id="6-pisanje-i-pokretanje-test-programa">6. Pisanje i pokretanje test programa</h2>
+<h3 id="u-basic-u">U BASIC-u</h3>
+<p>Podigni sistem (ili klikni <strong>Reset</strong> na web TV-u), pa na <code>READY</code> ukucaj:</p>
+<pre><code class="lang-basic">10 PRINT &quot;HELLO GALAKSIJA 2.0&quot;
+20 GOTO 10
+RUN</code></pre>
+<p>Originalne BASIC naredbe (<code>PRINT</code>, <code>INPUT</code>, <code>IF/ELSE</code>, <code>FOR/NEXT</code>, <code>GOTO</code>, <code>CALL/RETURN</code>, <code>DOT</code>, <code>UNDOT</code>, <code>HOME</code>, <code>LIST</code>, <code>SAVE</code>, <code>OLD</code>, ...) su skup Galaksije 1. Mala slova ne postoje u originalnom karakter ROM-u.</p>
+<h3 id="brzi-test-atributa-boje-z80-ma-inski-kod">Brzi test atributa boje (Z80 mašinski kod)</h3>
+<p>Još ne postoji BASIC naredba <code>COLOR</code>. Z80 test program može direktno da piše atribute (trenutni privremeni opseg <code>0xE000–0xE5FF</code>):</p>
+<pre><code class="lang-asm">; oboj ćeliju (0,0): pozadina=2(crvena) prednja=15(papir), ostalo podrazumevano
+        ld      a,1
+        out     (0x80),a
+        ld      hl,0xE000
+        ld      (hl),0x2F
+        ret</code></pre>
+<h3 id="u-itavanje-gtp-datoteke">Učitavanje <code>.gtp</code> datoteke</h3>
+<ul><li>U web TV-u: <strong>Load .GTP</strong>, izaberi datoteku iz <code>GALAKSIJA2/SOFTWARE/</code> (uključeno je 57 klasičnih programa + <code>AYTEST.GTP</code> test zvuka + <code>JumpingJack2.gtp</code> i <code>TetrisPlus2.gtp</code>, remake verzije sa bojama i zvukom) ili <code>GALAKSIJA2/SOFTWARE 2.0/</code> (2.0 programi <code>AYTEST.GTP</code>, <code>JumpingJack2.gtp</code> i <code>TetrisPlus2.gtp</code>), ili sopstveni <code>.gtp</code>.</li><li><code>TetrisPlus2.gtp</code> je originalni Tetris Plus (1988) prerađen za Galaksiju 2.0: obojeno polje/UI (port <code>0x80</code> 3-band režim + atributi), trokanalna YM2149 muzika i zvučni efekti za pomeranje, rotaciju, pad, zaključavanje, brisanje linije, nivo i kraj igre. BRK izlazi i vraća originalne atribute, port 0x80 i AY stanje.</li><li>Pregledač parsira GTP blokove (stari jednostruki i moderni višestruki), upisuje RAM preko USB protokola, pokreće BASIC warm start (<code>0x0317</code>), a zatim ukucaš <code>RUN</code> + <code>Enter</code>.</li><li>Alati za <code>.GTP</code> iz zajednice: <code>bin2gtp</code> / <code>gtp2wav</code> iz <code>jl-uboot-tool</code> i <code>mejs/galaksija</code>; vidi i <code>z88dk</code> cilj za Galaksiju.</li></ul>
+<h3 id="provera-kompatibilnosti-sa-galaksijom-1">Provera kompatibilnosti sa Galaksijom 1</h3>
+<p>Pre nego što proglasiš program/izmenu firmvera završenom, proveri:</p>
+<ol><li>Boot animacija se završava do originalnog <code>@'READY</code>.</li><li><code>PRINT 1+1</code> → <code>2</code>; unos programa/LIST/RUN radi.</li><li>Učitaj i pokreni bar jedan pravi <code>.gtp</code> iz <code>SOFTWARE/</code>.</li><li>Radi i stari put bez boje ako si dirao video/atribute (<code>OUT (0x80),A</code> sa bitom 0 = 0 daje mono prikaz).</li></ol>
+<hr>
+<h2 id="7-planirani-programerski-api-ji-jo-nisu-implementirani">7. Planirani programerski API-ji (još nisu implementirani)</h2>
+<p>Kada budu gotovi, ovaj priručnik će dobiti tačne registre i adrese pomoćnih rutina:</p>
+<ul><li><strong>BASIC zvuk</strong>: <code>SOUND</code>/<code>PLAY</code> naredbe u 2.0 ROM-u (niski nivo YM2149 portova je već dostupan; vidi §5).</li><li><strong>Skladištenje</strong>: portovi Galaksija 2.0 flash diska i ROM rutine (<code>SAVE</code>/<code>OLD</code>/<code>DIR</code>/<code>ERASE</code>), uz originalnu podršku za kasetu.</li><li><strong>BASIC 2.0 ROM ekstenzija</strong>: <code>COLOR</code>, <code>PLOT</code>, <code>LINE</code>, <code>CIRCLE</code>, <code>SOUND</code>, naredbe za skladištenje, sa dokumentovanim ulaznim tačkama u dodatnom/banked ROM-u.</li><li><strong>Koliziono slobodan I/O opseg za atribute boje</strong> (umesto <code>0xE000–0xE5FF</code>).</li></ul>
+<p>Pri implementaciji prati <code>docs/SPEC.md</code> i <code>AGENTS.md</code>: prvo specifikuj hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj Z80 test usklađenosti.</p>
+</main>
+<footer>Galaksija 2.0 programerski priručnik — generisano iz docs/PROGRAMMING.sr.md</footer>
+</div>
+</body>
+</html>

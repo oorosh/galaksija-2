@@ -1,0 +1,629 @@
+'use strict';
+
+const SYNC0 = 0xA5, SYNC1 = 0x5A;
+const CMD_KEY = 0x01, CMD_RESET = 0x02, CMD_COLOR_DEMO = 0x03;
+const CMD_WRITE_MEM = 0x04, CMD_WARM_START = 0x05;
+const RSP_SCREEN = 0x81, RSP_VIDEO = 0x82, RSP_ACK = 0x83, RSP_AUDIO = 0x84;
+const SCREEN_W = 256, SCREEN_H = 208;
+const GW = 8, GH = 13, COLS = 32, ROWS = 16;
+
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const img = ctx.createImageData(SCREEN_W, SCREEN_H);
+const tvEl = document.querySelector('.tv');
+const resetBtn = document.getElementById('reset');
+const loadBtn = document.getElementById('load');
+const manualBtn = document.getElementById('manual');
+const fileEl = document.getElementById('file');
+
+let font = null;
+const screen = new Uint8Array(512);
+const attrs = new Uint8Array(512);
+const attrs2 = new Uint8Array(512);
+const attrs3 = new Uint8Array(512);
+let colorMode = false;
+let colorExt = false;
+let colorHalf = false;
+let dirty = true;
+let port = null, reader = null, writer = null;
+let connected = false;
+let videoStarted = false;
+let writeChain = Promise.resolve();
+let noiseSeed = 0x19860562;
+let lastNoiseTime = 0;
+const activeKeys = new Map();
+
+// --- YM2149 audio playback (signed 16-bit LE mono, 22050 Hz over RSP_AUDIO) ---
+const AUDIO_RATE = 22050;
+const AUDIO_RING_SIZE = 65536;
+const AUDIO_RING_MASK = AUDIO_RING_SIZE - 1;
+const audioRing = new Float32Array(AUDIO_RING_SIZE);
+let audioRead = 0, audioWrite = 0, audioFrac = 0;
+let audioCtx = null, audioProc = null, audioFilter = null, audioGain = null;
+
+function audioClear() {
+  audioRead = audioWrite = 0;
+  audioFrac = 0;
+}
+
+function audioPush(buf, n) {
+  for (let i = 0; i < n; i++) {
+    if (audioWrite - audioRead >= AUDIO_RING_SIZE) break;
+    const v = ((buf[2 * i] | (buf[2 * i + 1] << 8)) << 16) >> 16;
+    audioRing[audioWrite & AUDIO_RING_MASK] = v / 32768;
+    audioWrite++;
+  }
+  // Bound latency to ~0.4 s; drop down to ~0.12 s if we fall behind.
+  if (audioWrite - audioRead > AUDIO_RATE * 0.4) {
+    audioRead = Math.floor(audioWrite - AUDIO_RATE * 0.12);
+    audioFrac = 0;
+  }
+}
+
+function initAudio() {
+  if (audioCtx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  audioProc = audioCtx.createScriptProcessor(1024, 0, 1);
+  audioFilter = audioCtx.createBiquadFilter();
+  audioFilter.type = 'highpass';
+  audioFilter.frequency.value = 30;   // remove PSG DC offset
+  audioFilter.Q.value = 0.7;
+  audioGain = audioCtx.createGain();
+  audioGain.gain.value = 0.5;
+  audioProc.onaudioprocess = (ev) => {
+    const out = ev.outputBuffer.getChannelData(0);
+    const step = AUDIO_RATE / audioCtx.sampleRate;
+    for (let i = 0; i < out.length; i++) {
+      if (audioRead < audioWrite) {
+        const a = audioRing[audioRead & AUDIO_RING_MASK];
+        const b = (audioRead + 1 < audioWrite) ? audioRing[(audioRead + 1) & AUDIO_RING_MASK] : a;
+        out[i] = a + (b - a) * audioFrac;
+        audioFrac += step;
+        while (audioFrac >= 1) {
+          audioFrac -= 1;
+          audioRead++;
+          if (audioRead >= audioWrite) { audioRead = audioWrite; audioFrac = 0; break; }
+        }
+      } else {
+        out[i] = 0;
+        audioFrac = 0;
+      }
+    }
+  };
+  audioProc.connect(audioFilter);
+  audioFilter.connect(audioGain);
+  audioGain.connect(audioCtx.destination);
+}
+
+function unlockAudio() {
+  initAudio();
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+}
+
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudio, { capture: true });
+
+// Galaksija 2.0 "Jadran 16" palette: 0-7 normal (background/dim),
+// 8-15 bright (foreground). Warm off-white default, tuned for a CRT look.
+const PALETTE = [
+  0x0A, 0x0D, 0x12,  0x1F, 0x4E, 0x9E,  0xA8, 0x32, 0x32,  0x7D, 0x3C, 0x98,
+  0x2F, 0x7D, 0x4F,  0x1B, 0x7F, 0x8C,  0xB8, 0x86, 0x1B,  0xB8, 0xB0, 0xA0,
+  0x4A, 0x53, 0x62,  0x5B, 0x8C, 0xFF,  0xFF, 0x6B, 0x63,  0xD5, 0x8A, 0xFF,
+  0x5F, 0xD9, 0x8A,  0x4F, 0xD8, 0xE5,  0xFF, 0xD1, 0x66,  0xFF, 0xF4, 0xDC,
+];
+const MONO_FG = [0xF2, 0xC4, 0x6D];
+const MONO_BG = [0x0E, 0x0C, 0x0A];
+
+function setStatus() {
+  // Status readout was removed from the TV UI; kept as a no-op for callers.
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function loadFont() {
+  if (typeof window.GAL_FONT_B64 === 'string' && window.GAL_FONT_B64.length) {
+    font = base64ToBytes(window.GAL_FONT_B64);
+    dirty = true;
+    return Promise.resolve();
+  }
+  return fetch('font8.bin').then(r => r.arrayBuffer()).then(buf => {
+    font = new Uint8Array(buf);
+    dirty = true;
+  }).catch(err => setStatus('Could not load font8.bin: ' + err, 'err'));
+}
+
+function glyphIndex(c) {
+  if (c >= 64) {
+    if (c < 96) c -= 64;
+    else if (c >= 128) c = (c < 192) ? (c - 128 + 64) : (c - 192 + 64);
+  }
+  return c & 0x7F;
+}
+
+function render() {
+  if (!font) return;
+  const data = img.data;
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      const ch = screen[row * COLS + col];
+      const gi = glyphIndex(ch);
+      const base = gi * GH;
+      const cell = row * COLS + col;
+      let fg0 = MONO_FG[0], fg1 = MONO_FG[1], fg2 = MONO_FG[2];
+      let fr0 = 0, fr1 = 0, fr2 = 0;
+      let bg0 = MONO_BG[0], bg1 = MONO_BG[1], bg2 = MONO_BG[2];
+      let ftop = 0, fmid = 0, fbot = 0;
+      if (colorMode) {
+        const attr = attrs[cell];
+        const a2 = attrs2[cell];
+        ftop = (attr & 0x0F) * 3;
+        fmid = colorExt ? (a2 & 0x0F) * 3 : ftop;
+        fbot = colorExt ? ((a2 >> 4) & 0x0F) * 3 : ftop;
+        if (colorHalf) {
+          const fr = (attrs3[cell] & 0x0F) * 3;
+          fr0 = PALETTE[fr]; fr1 = PALETTE[fr + 1]; fr2 = PALETTE[fr + 2];
+        }
+        const bp = ((attr >> 4) & 0x0F) * 3;
+        bg0 = PALETTE[bp]; bg1 = PALETTE[bp + 1]; bg2 = PALETTE[bp + 2];
+      }
+      for (let gy = 0; gy < GH; gy++) {
+        const bits = font[base + gy];
+        const py = row * GH + gy;
+        if (colorMode) {
+          // 3-band foreground: glyph pixel rows 0-3 top, 4-8 middle, 9-12 bottom.
+          const fp = colorExt ? (gy <= 3 ? ftop : (gy <= 8 ? fmid : fbot)) : ftop;
+          fg0 = PALETTE[fp]; fg1 = PALETTE[fp + 1]; fg2 = PALETTE[fp + 2];
+        }
+        let p = (py * SCREEN_W + col * GW) * 4;
+        for (let gx = 0; gx < GW; gx++) {
+          const on = (bits >> (7 - gx)) & 1;
+          if (on) {
+            if (colorHalf && gx >= 4) {
+              data[p++] = fr0; data[p++] = fr1; data[p++] = fr2;
+            } else {
+              data[p++] = fg0; data[p++] = fg1; data[p++] = fg2;
+            }
+          } else {
+            data[p++] = bg0; data[p++] = bg1; data[p++] = bg2;
+          }
+          data[p++] = 255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function renderStatic(now) {
+  if (now - lastNoiseTime < 33) return;   // ~30 fps analog snow
+  lastNoiseTime = now;
+  const data = img.data;
+  const roll = (Math.floor(now / 45) % (SCREEN_H + 24)) - 12;
+  let s = noiseSeed;
+  for (let y = 0; y < SCREEN_H; y++) {
+    const band = Math.abs(y - roll) < 7 ? 42 : 0;
+    for (let x = 0; x < SCREEN_W; x++) {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      let v = (s >>> 24);
+      v = (v * 3) >> 2;                   // slightly dim grey snow
+      v += band + ((s & 31) - 16);
+      if (v < 0) v = 0; else if (v > 255) v = 255;
+      const p = (y * SCREEN_W + x) * 4;
+      data[p] = v;
+      data[p + 1] = v;
+      data[p + 2] = Math.min(255, v + 5); // faint cool CRT tint
+      data[p + 3] = 255;
+    }
+  }
+  noiseSeed = s || 0x19860562;
+  ctx.putImageData(img, 0, 0);
+}
+
+function frameLoop(now) {
+  if (videoStarted && connected) {
+    if (dirty) { dirty = false; render(); }
+  } else {
+    renderStatic(now || performance.now());
+  }
+  requestAnimationFrame(frameLoop);
+}
+
+function makeFrame(type, payload) {
+  const len = payload ? payload.length : 0;
+  const out = new Uint8Array(6 + len);
+  out[0] = SYNC0; out[1] = SYNC1; out[2] = type;
+  out[3] = len & 0xFF; out[4] = (len >> 8) & 0xFF;
+  if (len) out.set(payload, 5);
+  let sum = 0;
+  for (let i = 2; i < 5 + len; i++) sum = (sum + out[i]) & 0xFF;
+  out[5 + len] = sum;
+  return out;
+}
+
+function sendFrame(type, payload) {
+  if (!writer) return;
+  const bytes = makeFrame(type, payload);
+  writeChain = writeChain.then(() => writer.write(bytes)).catch(err => {
+    console.error(err);
+    setStatus('USB write failed: ' + err, 'err');
+  });
+}
+
+function sendKey(code, down) {
+  sendFrame(CMD_KEY, new Uint8Array([code, down ? 1 : 0]));
+}
+
+let ackResolve = null;
+function waitAck(timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const finish = (ok) => {
+      clearTimeout(timer);
+      if (ackResolve === onAck) ackResolve = null;
+      ok ? resolve() : reject(new Error('timeout waiting for RP2040 ACK'));
+    };
+    const onAck = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    ackResolve = onAck;
+  });
+}
+
+function sendFrameAck(type, payload) {
+  const p = waitAck();
+  sendFrame(type, payload);
+  return p;
+}
+
+function mapKeyEvent(e) {
+  const k = e.key;
+
+  if (e.altKey) {
+    switch (e.code) {
+      case 'KeyC': return { gal: 3, shift: true };   // Ć
+      case 'KeyS': return { gal: 19, shift: true };  // Š
+      case 'KeyZ': return { gal: 26, shift: true };  // Ž
+      case 'KeyX': return { gal: 24, shift: true };  // Č
+    }
+  }
+
+  const special = {
+    Enter: 48, Escape: 49, Delete: 51, Insert: 50,
+    F1: 52, Pause: 52,
+    ArrowUp: 27, ArrowDown: 28, ArrowLeft: 29, ArrowRight: 30,
+    Backspace: 29, ' ': 31,
+  };
+  if (Object.prototype.hasOwnProperty.call(special, k)) return { gal: special[k] };
+
+  const serbian = { 'č': 24, 'ć': 3, 'ž': 26, 'š': 19 };
+  const lk = k.length === 1 ? k.toLowerCase() : k;
+  if (serbian[lk] && lk !== k) return { gal: serbian[lk], shift: true };
+  if (serbian[lk] && k === lk) return { gal: serbian[lk], shift: true };
+
+  if (/^[a-zA-Z]$/.test(k)) return { gal: lk.charCodeAt(0) - 96 };
+
+  if (/^[0-9]$/.test(k)) return { gal: 32 + Number(k) };
+
+  const sym = {
+    ';': [42, 0], ':': [43, 0], ',': [44, 0], '=': [45, 0], '.': [46, 0], '/': [47, 0],
+    '!': [33, 1], '"': [34, 1], '#': [35, 1], '$': [36, 1], '%': [37, 1], '&': [38, 1],
+    '(': [40, 1], ')': [41, 1], '+': [42, 1], '*': [43, 1], '<': [44, 1], '-': [45, 1],
+    '>': [46, 1], '?': [47, 1], '_': [32, 1],
+  };
+  if (Object.prototype.hasOwnProperty.call(sym, k)) {
+    return { gal: sym[k][0], shift: !!sym[k][1] };
+  }
+  return null;
+}
+
+function onKeyDown(e) {
+  if (!connected) return;
+  if (e.repeat) { if (activeKeys.has(e.code)) e.preventDefault(); return; }
+  const m = mapKeyEvent(e);
+  if (!m) return;
+  e.preventDefault();
+  if (activeKeys.has(e.code)) return;
+  activeKeys.set(e.code, m);
+  if (m.shift) sendKey(53, true);
+  sendKey(m.gal, true);
+}
+
+function onKeyUp(e) {
+  const m = activeKeys.get(e.code);
+  if (!m) return;
+  e.preventDefault();
+  activeKeys.delete(e.code);
+  sendKey(m.gal, false);
+  if (m.shift) sendKey(53, false);
+}
+
+function releaseAll() {
+  for (const m of activeKeys.values()) {
+    sendKey(m.gal, false);
+    if (m.shift) sendKey(53, false);
+  }
+  activeKeys.clear();
+}
+
+window.addEventListener('keydown', onKeyDown);
+window.addEventListener('keyup', onKeyUp);
+window.addEventListener('blur', releaseAll);
+
+async function readLoop() {
+  rxState = 0;
+  while (port && port.readable) {
+    reader = port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) for (const b of value) rxByte(b);
+      }
+    } catch (err) {
+      if (connected) setStatus('USB read error: ' + err, 'err');
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+      reader = null;
+    }
+    if (!port || !connected) break;
+  }
+}
+
+let rxState = 0, rxType = 0, rxLen = 0, rxPos = 0, rxSum = 0;
+const rxBuf = new Uint8Array(2049);
+
+function rxByte(b) {
+  switch (rxState) {
+    case 0: if (b === SYNC0) rxState = 1; break;
+    case 1: rxState = (b === SYNC1) ? 2 : (b === SYNC0 ? 1 : 0); break;
+    case 2: rxType = b; rxSum = b; rxState = 3; break;
+    case 3: rxLen = b; rxSum = (rxSum + b) & 0xFF; rxState = 4; break;
+    case 4:
+      rxLen |= b << 8; rxSum = (rxSum + b) & 0xFF;
+      rxPos = 0;
+      if (rxLen > rxBuf.length) { rxState = 0; break; }
+      rxState = rxLen ? 5 : 6;
+      break;
+    case 5:
+      rxBuf[rxPos++] = b;
+      rxSum = (rxSum + b) & 0xFF;
+      if (rxPos >= rxLen) rxState = 6;
+      break;
+    case 6:
+      if (b === rxSum && rxType === RSP_VIDEO && rxLen === 2049) {
+        screen.set(rxBuf.subarray(0, 512));
+        attrs.set(rxBuf.subarray(512, 1024));
+        attrs2.set(rxBuf.subarray(1024, 1536));
+        attrs3.set(rxBuf.subarray(1536, 2048));
+        const flags = rxBuf[2048];
+        colorMode = (flags & 1) !== 0;
+        colorExt = (flags & 2) !== 0;
+        colorHalf = (flags & 4) !== 0;
+        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
+        dirty = true;
+      } else if (b === rxSum && rxType === RSP_SCREEN && rxLen === 512) {
+        screen.set(rxBuf.subarray(0, 512));
+        colorMode = false;
+        colorExt = false;
+        colorHalf = false;
+        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
+        dirty = true;
+      } else if (b === rxSum && rxType === RSP_ACK && rxLen === 1) {
+        if (ackResolve) { const fn = ackResolve; ackResolve = null; fn(); }
+      } else if (b === rxSum && rxType === RSP_AUDIO && (rxLen & 1) === 0 &&
+                 rxLen <= rxBuf.length) {
+        audioPush(rxBuf, rxLen >> 1);
+      }
+      rxState = 0;
+      break;
+  }
+}
+
+const GAL_VID = 0x2E8A, GAL_PID = 0x000A;
+let connecting = false;
+let requesting = false;
+
+function isGalaksijaPort(p) {
+  try {
+    const info = p.getInfo();
+    return info && info.usbVendorId === GAL_VID && info.usbProductId === GAL_PID;
+  } catch (_) { return false; }
+}
+
+async function openPort(p, isAuto) {
+  if (connecting || connected || !p) return;
+  connecting = true;
+  try {
+    await p.open({ baudRate: 115200, bufferSize: 4096 });
+    port = p;
+    writer = port.writable.getWriter();
+    connected = true;
+    document.body.classList.add('connected');
+    resetBtn.disabled = false;
+    loadBtn.disabled = false;
+    videoStarted = false;
+    colorExt = false;
+    colorHalf = false;
+    audioClear();
+    unlockAudio();
+    writeChain = Promise.resolve();
+    readLoop();
+  } catch (err) {
+    if (port === p) port = null;
+    writer = null;
+    connected = false;
+    document.body.classList.remove('connected');
+    if (!isAuto) setStatus('Could not connect: ' + err, 'err');
+  } finally {
+    connecting = false;
+  }
+}
+
+async function connect() {
+  if (!('serial' in navigator)) {
+    setStatus('Web Serial not supported — use Chrome, Edge or Chromium.', 'err');
+    return;
+  }
+  if (requesting || connecting) return;
+  requesting = true;
+  try {
+    const p = await navigator.serial.requestPort();
+    requesting = false;
+    await openPort(p, false);
+  } catch (err) {
+    requesting = false;
+    port = null; writer = null; connected = false;
+    setStatus('Could not connect: ' + err, 'err');
+  }
+}
+
+async function autoConnect() {
+  if (!('serial' in navigator) || connected || connecting || requesting) return;
+  try {
+    const ports = await navigator.serial.getPorts();
+    if (!ports.length) return;
+    // Match Galaksija VID/PID, or accept the only granted port as fallback.
+    const p = ports.find(isGalaksijaPort) || (ports.length === 1 ? ports[0] : null);
+    if (p) await openPort(p, true);
+  } catch (_) { /* needs a first user click / permission */ }
+}
+
+async function disconnect() {
+  connected = false;
+  releaseAll();
+  try { if (reader) await reader.cancel(); } catch (_) {}
+  try { if (writer) await writer.close(); } catch (_) {}
+  try { if (port) await port.close(); } catch (_) {}
+  writer = null; reader = null; port = null;
+  document.body.classList.remove('connected');
+  resetBtn.disabled = true;
+  loadBtn.disabled = true;
+  ackResolve = null;
+  colorExt = false;
+  colorHalf = false;
+  audioClear();
+  setStatus('Disconnected — click the TV to connect.');
+}
+
+tvEl.addEventListener('click', () => {
+  if (!connected && !connecting) connect();
+});
+
+resetBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  resetBtn.blur();
+  if (connected) {
+    releaseAll();
+    sendFrame(CMD_RESET, new Uint8Array(0));
+  }
+});
+
+function parseGtpBytes(bytes) {
+  let name = '';
+  const writes = [];
+  // Modern multi-block GTP: type (u8), len (u32le), payload.
+  let pos = 0, ok = true, blocks = 0;
+  while (pos + 5 <= bytes.length) {
+    const type = bytes[pos];
+    const len = (bytes[pos + 1] | (bytes[pos + 2] << 8) |
+                 (bytes[pos + 3] << 16) | (bytes[pos + 4] << 24)) >>> 0;
+    if (pos + 5 + len > bytes.length) { ok = false; break; }
+    const p = pos + 5, end = p + len;
+    if (type === 0 || type === 1) {
+      if (len < 7 || bytes[p] !== 0xA5) { ok = false; break; }
+      const start = bytes[p + 1] | (bytes[p + 2] << 8);
+      const stop = bytes[p + 3] | (bytes[p + 4] << 8);
+      const size = stop - start;
+      // Some tapes carry checksum only; others have checksum + dummy byte.
+      if (stop < start || p + 5 + size + 1 > end) { ok = false; break; }
+      writes.push({ addr: start, data: bytes.subarray(p + 5, p + 5 + size) });
+      blocks++;
+    } else if (type === 16) {
+      let s = '';
+      for (let i = 0; i < len; i++) {
+        const c = bytes[p + i];
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      name = s;
+    }
+    pos = end;
+    if (pos === bytes.length) break;
+  }
+  if (ok && pos === bytes.length && blocks > 0) return { name, writes };
+
+  // Legacy single-block GTP: 00 <len16> 00 00 A5 <start16> <end16> <data> ...
+  if (bytes.length >= 12 && bytes[0] === 0 && bytes[5] === 0xA5) {
+    const start = bytes[6] | (bytes[7] << 8);
+    const stop = bytes[8] | (bytes[9] << 8);
+    if (stop > start && 10 + (stop - start) <= bytes.length) {
+      return { name: '', writes: [{ addr: start, data: bytes.subarray(10, 10 + (stop - start)) }] };
+    }
+  }
+  throw new Error('Unrecognised .GTP format');
+}
+
+async function loadGtp(bytes, filename) {
+  const parsed = parseGtpBytes(bytes);
+  const label = parsed.name || filename;
+  setStatus(`Loading ${label} ...`, 'ok');
+  let total = 0;
+  for (const w of parsed.writes) {
+    for (let off = 0; off < w.data.length; off += 128) {
+      const chunk = w.data.subarray(off, Math.min(off + 128, w.data.length));
+      const addr = (w.addr + off) & 0xFFFF;
+      const payload = new Uint8Array(2 + chunk.length);
+      payload[0] = addr & 0xFF;
+      payload[1] = (addr >> 8) & 0xFF;
+      payload.set(chunk, 2);
+      await sendFrameAck(CMD_WRITE_MEM, payload);
+      total += chunk.length;
+    }
+  }
+  await sendFrameAck(CMD_WARM_START, new Uint8Array(0));
+  setStatus(`Loaded ${label} (${total} bytes) — type RUN and press Enter.`, 'ok');
+}
+
+loadBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  loadBtn.blur();
+  if (connected) fileEl.click();
+});
+
+manualBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  manualBtn.blur();
+  window.open('PROGRAMMING.HTML', '_blank');
+});
+
+fileEl.addEventListener('change', async () => {
+  const file = fileEl.files && fileEl.files[0];
+  fileEl.value = '';
+  if (!file || !connected) return;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await loadGtp(bytes, file.name);
+  } catch (err) {
+    setStatus('Load failed: ' + err.message, 'err');
+  }
+});
+
+navigator.serial?.addEventListener('disconnect', () => {
+  if (connected) disconnect();
+});
+
+navigator.serial?.addEventListener('connect', (e) => {
+  if (!connected && isGalaksijaPort(e.target)) openPort(e.target, true);
+});
+
+loadFont();
+autoConnect();
+setInterval(() => {
+  if (!connected && !connecting && !requesting) autoConnect();
+}, 1500);
+frameLoop();
