@@ -17,9 +17,12 @@ How to use:
    Pick one, wait for "Loaded ...", then type RUN and press Enter. AYTEST.GTP
    plays a three-note YM2149 tone, JumpingJack2.gtp is Jumping Jack with row
    colours, a yellow-head / red-body / blue-pants player and YM2149 music/SFX,
-   and TetrisPlus2.gtp is Tetris Plus with a colour playfield and YM2149 music
-   plus move/rotate/drop/line/game-over sound effects (sound requires a
+   and TetrisPlus2.gtp is Tetris Plus with solid colour pieces (one fixed
+   colour per piece), Korobeiniki (Tetris theme) YM2149 music, and
+   move/rotate/drop/lock/line/game-over sound effects (sound requires a
    click/keypress in the page first so WebAudio can start).
+   Credits and sources for the classic games and projects are in README.md
+   and section 8 of PROGRAMMING.HTML.
 5. RESET replays the boot animation and resets the emulated machine.
 6. COLOR TEST toggles the 16-colour bars; video mode is shown in the status.
 

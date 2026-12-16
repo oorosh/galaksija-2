@@ -252,11 +252,18 @@ atribute (trenutni privremeni opseg `0xE000–0xE5FF`):
   `JumpingJack2.gtp` i `TetrisPlus2.gtp`, remake verzije sa bojama i zvukom)
   ili `GALAKSIJA2/SOFTWARE 2.0/` (2.0 programi `AYTEST.GTP`,
   `JumpingJack2.gtp` i `TetrisPlus2.gtp`), ili sopstveni `.gtp`.
-- `TetrisPlus2.gtp` je originalni Tetris Plus (1988) prerađen za Galaksiju
-  2.0: obojeno polje/UI (port `0x80` 3-band režim + atributi), trokanalna
-  YM2149 muzika i zvučni efekti za pomeranje, rotaciju, pad, zaključavanje,
-  brisanje linije, nivo i kraj igre. BRK izlazi i vraća originalne atribute,
-  port 0x80 i AY stanje.
+- `JumpingJack2.gtp` je originalni Jumping Jack prerađen za Galaksiju 2.0:
+  obojeno polje po redovima, šareni lik igrača i trokanalna YM2149 muzika +
+  zvučni efekti. `AYTEST.GTP` je kratak YM2149 test ton.
+- `TetrisPlus2.gtp` je originalni Tetris Plus (1988, Dragoljub Obradivić)
+  prerađen za Galaksiju 2.0: obojeno polje/UI (port `0x80` 3-band režim +
+  atributi) sa jednom stalnom punom bojom po tetrominu (I cijan, O žuta,
+  T ljubičasta, S zelena, Z crvena, J plava, L narandžasta) koja se ne menja
+  dok figura pada/pomera/rotira, ostaje na zaključanim blokovima i prikazuje
+  se i u NEXT pregledu; trokanalna YM2149 muzika **Korobeiniki (Tetris
+  tema)** sa basom/harmonijom koja održava ritam i dok traju zvučni efekti;
+  SFX za pomeranje, rotaciju, brzi pad, zaključavanje, brisanje linije, nivo
+  i kraj igre. BRK izlazi i vraća originalne atribute, port 0x80 i AY stanje.
 - Pregledač parsira GTP blokove (stari jednostruki i moderni višestruki),
   upisuje RAM preko USB protokola, pokreće BASIC warm start (`0x0317`), a
   zatim ukucaš `RUN` + `Enter`.
@@ -289,3 +296,43 @@ rutina:
 Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
 hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj
 Z80 test usklađenosti.
+
+---
+
+## 8. Autori i izvori
+
+- **Originalna Galaksija** (1983), ROM A/B i BASIC: dizajnirao **Voja
+  Antonić**. Galaksija Plus ROM-C i izvori monitora su iz arhiva zajednice.
+- **ROM A / ROM B binarni fajlovi** (u `assets/`) su izvučeni iz
+  [MiSTer-devel/Galaksija_MiSTer](https://github.com/MiSTer-devel/Galaksija_MiSTer)
+  (`roms/ROM1.hex`, `roms/ROM2.hex`), MIT FPGA jezgro autora **Hrvoja
+  Čavraka**, originalno portovano sa MiST jezgra autora **Gehstocka**.
+- **Podaci fonta** (`web/font8.bin`, `assets/font8.bin`) dolaze iz tabele
+  `FONT8_1bit` u
+  [rpsubc8/ESP32TinyGalaksija](https://github.com/rpsubc8/ESP32TinyGalaksija)
+  (zasnovano na x86 emulatoru autora **Miodraga Jevremovića, Tomaža Šolca i
+  Petera Bakote**), izvedeno iz originalnog karakter ROM-a Galaksije.
+- **Klasične igre:** 57 klasičnih `.gtp` programa u `assets/software/` dolazi
+  sa **RetroSpec — ex-YU Računalniška Scena** Galaksija arhive koju održava
+  **Tomaž Šolc („Tomcat”)**:
+  [Galaksija_list.php](https://retrospec.elite.org/users/tomcat/yu/Galaksija_list.php).
+  Originalni autori i napomene su navedeni u naslovnom/help ekranu svakog
+  programa (npr. `TetrisPlus.gtp` je „PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
+  21.7.1988). `TetrisPlus2.gtp` i `JumpingJack2.gtp` su izmenjene verzije tih
+  originalnih programa sa Galaksija 2.0 dodacima za boju i zvuk; `AYTEST.GTP`
+  je napisan za ovaj projekat.
+- **Drugi projekti/biblioteke:**
+  - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator jezgro
+  - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) i
+    [TinyUSB](https://github.com/hathach/tinyusb) — build RP2040 firmvera
+  - [DigitalVS/Galaksija-Resources](https://github.com/DigitalVS/Galaksija-Resources)
+    — MIT, Vitomir Spasojević (DigitalVS): izvori ROM-a, generator znakova,
+    `Bin2Gtp` autora **Tomaža Šolca**, monitor autora **Voje Antonića** i
+    referenca za G2024 YM2149 zvučnu ekspanziju
+  - [nikp123/Galaksija-Emulator](https://github.com/nikp123/Galaksija-Emulator)
+    — referenca za emulator (zasnovano na
+    [emulator.galaksija.org](https://emulator.galaksija.org/))
+  - [SkoolKit](https://skoolkit.ca) autora **Richarda Dymonda** — alat za
+    Z80 asembler/disasembler korišćen pri izradi 2.0 game patch-eva
+  - **Galaksija zajednica:** [galaksija.org](http://galaksija.org/) forum i
+    [galaksija.net](http://galaksija.net/) / RetroSpec arhive.

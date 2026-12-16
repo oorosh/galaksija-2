@@ -250,11 +250,18 @@ attributes directly (current provisional `0xE000–0xE5FF` aperture):
   `JumpingJack2.gtp` / `TetrisPlus2.gtp` colour+sound remakes included) or
   `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only `AYTEST.GTP`, `JumpingJack2.gtp`
   and `TetrisPlus2.gtp`), or your own `.gtp`.
-- `TetrisPlus2.gtp` is the original 1988 Tetris Plus rebuilt for
-  Galaksija 2.0: coloured playfield/UI (port `0x80` 3-band mode + attribute
-  planes), 3-channel YM2149 Korobeiniki-style music, and SFX for move,
-  rotate, hard drop, lock, line clear, level up and game over. BRK exits and
-  restores original attributes/port 0x80/AY state.
+- `JumpingJack2.gtp` is the original Jumping Jack rebuilt for Galaksija 2.0:
+  row-coloured playfield, a tricolour player sprite and 3-channel YM2149
+  music + SFX. `AYTEST.GTP` is a short YM2149 test tone.
+- `TetrisPlus2.gtp` is the original 1988 Tetris Plus (by Dragoljub Obradivić)
+  rebuilt for Galaksija 2.0: coloured playfield/UI (port `0x80` 3-band mode +
+  attribute planes) with one fixed solid colour per tetromino (I cyan,
+  O yellow, T purple, S green, Z red, J blue, L orange) that stays constant
+  while the piece falls/moves/rotates, is kept on locked blocks, and is shown
+  in the NEXT preview; 3-channel YM2149 **Korobeiniki (Tetris theme)** music
+  with bass/harmony accompaniment that keeps time even while SFX play; SFX
+  for move, rotate, hard drop, lock, line clear, level up and game over.
+  BRK exits and restores original attributes/port 0x80/AY state.
 - The browser parses GTP blocks (legacy single-block and modern multi-block),
   writes RAM through the USB protocol, warm-starts BASIC (`0x0317`), then
   you type `RUN` + `Enter`.
@@ -286,3 +293,44 @@ addresses:
 Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
 hardware-visible interface first, implement it in the emulator core, and add a
 Z80 conformance test.
+
+---
+
+## 8. Credits and sources
+
+- **Original Galaksija** (1983), ROM A/B and BASIC: designed by **Voja
+  Antonić**. Galaksija Plus ROM-C and monitor sources come from the community
+  archives.
+- **ROM A / ROM B binaries** (in `assets/`) were extracted from
+  [MiSTer-devel/Galaksija_MiSTer](https://github.com/MiSTer-devel/Galaksija_MiSTer)
+  (`roms/ROM1.hex`, `roms/ROM2.hex`), an MIT FPGA core by **Hrvoje Čavrak**,
+  originally ported from the MiST core by **Gehstock**.
+- **Character glyph data** (`web/font8.bin`, `assets/font8.bin`) comes from
+  the `FONT8_1bit` table in
+  [rpsubc8/ESP32TinyGalaksija](https://github.com/rpsubc8/ESP32TinyGalaksija)
+  (based on the x86 emulator by **Miodrag Jevremović, Tomaž Šolc and Peter
+  Bakota**), derived from the original Galaksija character ROM.
+- **Classic games:** the 57 classic `.gtp` programs in `assets/software/`
+  come from the **RetroSpec — ex-YU Računalniška Scena** Galaksija archive
+  maintained by **Tomaž Šolc ("Tomcat")**:
+  [Galaksija_list.php](https://retrospec.elite.org/users/tomcat/yu/Galaksija_list.php).
+  Original authors/notices are credited in each program's title or help
+  screen (for example `TetrisPlus.gtp` is “PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
+  21.7.1988). `TetrisPlus2.gtp` and `JumpingJack2.gtp` are modified versions
+  of those original programs with Galaksija 2.0 colour/sound additions;
+  `AYTEST.GTP` was written for this project.
+- **Third-party projects/libraries:**
+  - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator core
+  - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) and
+    [TinyUSB](https://github.com/hathach/tinyusb) — RP2040 firmware build
+  - [DigitalVS/Galaksija-Resources](https://github.com/DigitalVS/Galaksija-Resources)
+    — MIT, Vitomir Spasojević (DigitalVS): ROM sources, character generator,
+    `Bin2Gtp` by **Tomaž Šolc**, monitor by **Voja Antonić**, and G2024 YM2149
+    sound-expansion reference
+  - [nikp123/Galaksija-Emulator](https://github.com/nikp123/Galaksija-Emulator)
+    — emulator reference (based on
+    [emulator.galaksija.org](https://emulator.galaksija.org/))
+  - [SkoolKit](https://skoolkit.ca) by **Richard Dymond** — build-time Z80
+    assembler/disassembler used to prepare the 2.0 game patches
+  - **Galaksija community:** [galaksija.org](http://galaksija.org/) forum and
+    [galaksija.net](http://galaksija.net/) / RetroSpec archives.

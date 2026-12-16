@@ -134,8 +134,9 @@ the RP2040's own USB drive (57 classic programs included, e.g.
 `TetrisPlus.gtp`, `PacManPlus.gtp`, `ManicMiner.gtp`, `GalaktickiRat.gtp`,
 `JumpingJack.gtp`, `InspektorSpiridon.gtp`, `SuperSah.gtp`, ... plus
 `AYTEST.GTP`, **`JumpingJack2.gtp`** (row colours, tricolour Jack, 3-channel
-music + SFX) and **`TetrisPlus2.gtp`** (Tetris Plus with colour playfield,
-3-channel music and move/rotate/drop/line/game-over sound effects)).
+music + SFX) and **`TetrisPlus2.gtp`** (Tetris Plus with solid fixed colour
+per piece, Korobeiniki/Tetris-theme 3-channel music, and
+move/rotate/drop/lock/line/game-over sound effects)).
 The browser parses the GTP blocks (name block + load/start address + data),
 streams the bytes to the RP2040 via `CMD_WRITE_MEM` (128-byte chunks with
 ACKs), injects them into emulated RAM, then sends `CMD_WARM_START` (jumps to
@@ -211,10 +212,10 @@ work and licenses remain their own.
 
 ### Classic games / software
 
-- The **56 classic `.gtp` programs** in `assets/software/` (Arcade, MiscGames,
-  Misc and Plus collections) were downloaded from the **RetroSpec — ex-YU
-  Računalniška Scena** Galaksija software archive maintained by **Tomaž Šolc
-  ("Tomcat")**:
+- The **57 classic `.gtp` programs** in `assets/software/` (Arcade, MiscGames,
+  Misc and Plus collections, unpacked from 56 archive ZIPs) were downloaded
+  from the **RetroSpec — ex-YU Računalniška Scena** Galaksija software archive
+  maintained by **Tomaž Šolc ("Tomcat")**:
   - <https://retrospec.elite.org/users/tomcat/yu/Galaksija_list.php>
   - mirror: <http://retrospec.sgn.net/users/tomcat/yu/Galaksija_list.php>
   - archives: `https://retrospec.elite.org/users/tomcat/yu/Galaksija/<collection>/<title>.zip`
