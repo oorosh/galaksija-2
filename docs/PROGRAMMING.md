@@ -338,7 +338,7 @@ CIRCLE 32,24,10            : REM circle outline in the middle
 
 ### Testing Galaksija 1 compatibility
 Before calling a program/firmware change done, verify:
-1. Boot animation finishes to original `@'READY`.
+1. Boots straight to original `@'READY` (no boot animation).
 2. `PRINT 1+1` → `2`; program entry/LIST/RUN works.
 3. Load and run at least one real `.gtp` from `SOFTWARE/`.
 4. Legacy colour-off path works if you touched video/attributes

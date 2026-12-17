@@ -32,8 +32,6 @@ These exist only to make the RP2040 act as a USB TV for development:
 - USB Mass Storage `GALAKSIJA2` drive with web app and `SOFTWARE/`
 - Browser CRT/TV styling, static screen, palette rendering
 - `Load .GTP` host injection and direct warm-start
-- Rainbow tinting of the ROM's `@'READY` prompt (currently frontend styling
-  of row 0 cols 0-6; a real 2.0 boot ROM would preload those attribute bytes)
 
 On real hardware these are replaced by a real PAL/VGA/TFT video circuit, a
 real keyboard, real cassette/flash storage and the 2.0 ROM.
@@ -108,18 +106,16 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
   spec machine. Software uses the documented plane addresses
   (`0xE000`/`0xE200`/`0xE400`).
 
-### 2. Boot animation (frontend splash — not part of the 2.0 spec)
+### 2. No boot animation (removed)
 
-- The 1986-style 4-second animation (starfield, spiral, GALAKSIJA II,
-  RAČUNAR U VAŠOJ KUĆI, 1986, LOADING BASIC bar, 16K OK) is rendered by RP2040
-  native C in `firmware/src/bootanim.c` and is a **frontend/development
-  splash only**. Like the CRT styling and the USB CDC/MSC transport, it is not
-  a Galaksija 2.0 hardware feature and no software may depend on it.
-- **Decision:** a real Galaksija 2.0 board boots straight into ROM A at
-  `@'READY` with no animation. The splash is host-side presentation; it does
-  not appear in the machine's port/memory map and is not loaded from ROM.
-  If it is ever advertised as a 2.0 feature, it must first be implemented as
-  a Z80 ROM program using only spec ports/attributes with a period-realistic
+- **Decision:** there is **no boot animation or frontend splash**. The
+  emulator powers on directly into the Galaksija 2.0 ROMs and shows the
+  original `@'READY` prompt, exactly like a real board. The former RP2040
+  native animation was removed because it could not run on real hardware.
+- No host-side boot presentation or special `@'READY` colouring is applied;
+  the video output is the machine's screen and attribute RAM verbatim.
+- If a boot animation is ever wanted as a 2.0 feature, it must be a real Z80
+  ROM program using only spec ports/video/attributes with a period-realistic
   frame rate.
 
 ### 3. Sound — YM2149 (low-level hardware implemented in emulator)
@@ -235,7 +231,7 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 
 - [x] Keep colour attribute planes at `0xE000-0xE5FF` as the normative memory aperture (16 KB spec RAM ends at `0x67FF`)
 - [x] Put the Jadran 16 palette in the spec and ROM/hardware docs
-- [x] Decide native splash vs real Z80 boot ROM animation (frontend splash only)
+- [x] Remove boot animation; emulator and real hardware boot straight to `@'READY`
 - [x] Define YM2149 ports/clock, implement emulation + BASIC `SOUND`/`PLAY` in ROM C, conformance tone ROM in tests
 - [ ] Define flash-disk storage ports/ROM API and implement in emulator
 - [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE implemented; storage commands remain)

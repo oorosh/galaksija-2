@@ -23,11 +23,9 @@
   `tools/make_romc.py` into `assets/rom_c.bin` + `romc.h`); never hand-edit.
   ROM C is the 2.0 extension EPROM with `SOUND`/`PLAY` handlers and keyword
   table.
-- `firmware/src/main.c`: core0 USB CDC protocol + core1 boot animation /
-  emulator frames / shared screen mailbox.
-- `firmware/src/bootanim.c`: RP2040-native boot splash. It is a frontend
-  splash only (declared so in `docs/SPEC.md`), not a 2.0 hardware feature; a
-  real 2.0 board boots straight to ROM A `@'READY`.
+- `firmware/src/main.c`: core0 USB CDC protocol + core1 emulator frames /
+  shared screen mailbox. Emulator boots straight into ROM A `@'READY` (no
+  boot animation or frontend splash; see `docs/SPEC.md`).
 - `firmware/src/led.c`, `pio/ws2812.pio`: onboard GP16 WS2812 status LED (PIO1).
   Do not use GP16/PIO1 elsewhere.
 - `web/`: EI Niš-style CRT web app. Served both from localhost and directly
@@ -92,9 +90,10 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   never be clobbered by Z80 hooks/programs running with interrupts enabled.
 - Warm start after loading memory = `PC = 0x0317`. Loaded programs still need
   the user to type `RUN` + Enter.
-- Boot animation only starts when host CDC connects; Reset replays it.
-- LED states: blue breathing = no CDC host; rainbow = boot animation; green =
-  emulator running; yellow blink = `.GTP` loading.
+- No boot animation: the emulator runs from power-on and boots straight to
+  `@'READY`; Reset performs a hard reset to `@'READY`.
+- LED states: blue breathing = no CDC host; green = emulator running;
+  yellow blink = `.GTP` loading.
 
 ## USB CDC protocol (v1)
 Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
@@ -104,7 +103,7 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - dev→PC: `0x81 SCREEN` (512 legacy), `0x82 VIDEO` (2049 = 512 chars + 3×512
   attr planes + flags bit0 colour/bit1 3-band/bit2 right-half fg), `0x83 ACK`
   (1 byte), `0x84 AUDIO` (signed 16-bit LE mono PCM, 22050 Hz, up to 441
-  samples/frame). Toggle LED state uses `boot_state`.
+  samples/frame). LED state follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
   (512 KiB FAT12, web app + `SOFTWARE/` 60 GTPs with LFN: 57 classics plus
   `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`; also `SOFTWARE 2.0/`

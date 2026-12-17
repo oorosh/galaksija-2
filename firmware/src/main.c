@@ -9,7 +9,6 @@
 
 #include "emu.h"
 #include "ay.h"
-#include "bootanim.h"
 #include "led.h"
 
 #define PROTO_SYNC0   0xA5
@@ -44,7 +43,6 @@ static volatile uint8_t mem_write_len;
 static uint8_t mem_write_data[128];
 static volatile bool warm_start_requested;
 static volatile bool ack_pending;
-static volatile bool host_connected;
 static volatile uint64_t loading_until_us;
 
 static int16_t audio_ring[AUDIO_RING_SIZE];
@@ -109,39 +107,18 @@ static void build_video(uint8_t *out) {
     memcpy(out + SCREEN_SIZE * 2, gal_attrs2(), SCREEN_SIZE);
     memcpy(out + SCREEN_SIZE * 3, gal_attrs3(), SCREEN_SIZE);
     out[SCREEN_SIZE * 4] = (uint8_t)(gal_color_mode() & 7);
-
-    // Rainbow tint for the original ROM's "@'READY" prompt (row 0, cols 0-6).
-    // Presentation equivalent of 2.0 boot code preloading those attribute
-    // bytes before handing off to ROM A; disappears once the text changes.
-    static const uint8_t ready_rainbow[7] = { 2, 6, 14, 4, 5, 1, 3 };
-    if (memcmp(out, "@'READY", 7) == 0 && (out[SCREEN_SIZE * 4] & 1)) {
-        uint8_t *attr = out + SCREEN_SIZE;
-        for (int i = 0; i < 7; i++) {
-            attr[i] = (uint8_t)((attr[i] & 0xF0) | ready_rainbow[i]);
-        }
-    }
 }
-
-enum { BOOT_WAIT_HOST, BOOT_ANIM, BOOT_RUN };
-static volatile int boot_state = BOOT_WAIT_HOST;
 
 static void core1_main(void) {
     gal_reset();
     bool ref_valid = false;
-    int anim_frame = 0;
     uint64_t next_us = time_us_64() + FRAME_US;
 
     for (;;) {
         if (reset_requested) {
             reset_requested = false;
-            if (host_connected) {
-                boot_state = BOOT_ANIM;      // replay the 1986-style boot animation
-                anim_frame = 0;
-                ref_valid = false;
-            } else {
-                gal_reset();
-                ref_valid = false;
-            }
+            gal_reset();
+            ref_valid = false;
         }
         if (color_demo_requested) {
             color_demo_requested = false;
@@ -157,7 +134,7 @@ static void core1_main(void) {
         }
         if (warm_start_requested) {
             warm_start_requested = false;
-            if (boot_state == BOOT_RUN) gal_warm_start();
+            gal_warm_start();
             __dmb();
             ack_pending = true;
         }
@@ -166,48 +143,16 @@ static void core1_main(void) {
             ref_valid = false;
         }
 
-        if (boot_state == BOOT_WAIT_HOST) {
-            if (host_connected) {
-                boot_state = BOOT_ANIM;
-                anim_frame = 0;
-                ref_valid = false;
-            }
-        } else if (boot_state == BOOT_ANIM) {
-            if (!host_connected) {
-                anim_frame = 0;
-            } else {
-                if (!video_sending) {
-                    bootanim_render(anim_frame, video_mailbox,
-                                    video_mailbox + SCREEN_SIZE);
-                    memset(video_mailbox + SCREEN_SIZE * 2, 0xFF, SCREEN_SIZE);
-                    memset(video_mailbox + SCREEN_SIZE * 3, 0x0F, SCREEN_SIZE);
-                    video_mailbox[SCREEN_SIZE * 4] = 1;   // colour view, 1-band
-                    if (!ref_valid || memcmp(video_ref, video_mailbox, VIDEO_SIZE) != 0) {
-                        memcpy(video_ref, video_mailbox, VIDEO_SIZE);
-                        ref_valid = true;
-                        __dmb();
-                        video_sending = true;
-                    }
-                }
-                anim_frame++;
-                if (anim_frame >= BOOTANIM_FRAMES) {
-                    gal_reset();
-                    boot_state = BOOT_RUN;
-                    ref_valid = false;
-                }
-            }
-        } else {
-            gal_run_frame();
-            ay_render(audio_frame, AUDIO_FRAME_SAMPLES);
-            audio_push(audio_frame, AUDIO_FRAME_SAMPLES);
-            if (!video_sending) {
-                build_video(video_mailbox);
-                if (!ref_valid || memcmp(video_ref, video_mailbox, VIDEO_SIZE) != 0) {
-                    memcpy(video_ref, video_mailbox, VIDEO_SIZE);
-                    ref_valid = true;
-                    __dmb();
-                    video_sending = true;
-                }
+        gal_run_frame();
+        ay_render(audio_frame, AUDIO_FRAME_SAMPLES);
+        audio_push(audio_frame, AUDIO_FRAME_SAMPLES);
+        if (!video_sending) {
+            build_video(video_mailbox);
+            if (!ref_valid || memcmp(video_ref, video_mailbox, VIDEO_SIZE) != 0) {
+                memcpy(video_ref, video_mailbox, VIDEO_SIZE);
+                ref_valid = true;
+                __dmb();
+                video_sending = true;
             }
         }
 
@@ -301,16 +246,13 @@ int main(void) {
             audio_tail = audio_head;   // drop stale audio before the link starts
         }
         was_connected = connected;
-        host_connected = connected;
 
         led_mode_t lm;
         uint64_t now_us = time_us_64();
-        if (!host_connected) {
+        if (!connected) {
             lm = LED_WAIT;                    // blue breathing: waiting for web app
         } else if (now_us < loading_until_us) {
             lm = LED_LOADING;                 // yellow blink: .GTP loading
-        } else if (boot_state == BOOT_WAIT_HOST || boot_state == BOOT_ANIM) {
-            lm = LED_BOOT;                    // rainbow: boot animation
         } else {
             lm = LED_RUN;                     // green: emulator ready/running
         }

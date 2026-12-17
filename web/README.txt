@@ -8,8 +8,8 @@ How to use:
    (Web Serial works from file:// in Chrome/Edge; no server needed.)
 2. The TV auto-connects if permission is already granted; otherwise click
    the TV screen and choose the Galaksija 2.0 serial port (COMx / ttyACM0).
-3. The 1986-style boot animation plays, then the original Galaksija 1
-   READY prompt appears. Old Galaksija 1 BASIC software runs unchanged.
+3. The board boots directly to the original Galaksija 1 READY prompt (no boot
+   animation). Old Galaksija 1 BASIC software runs unchanged.
    Galaksija 2.0 adds ROM C sound commands: SOUND reg,data (raw YM2149
    register write) and PLAY channel,note,duration (channel 0-2, MIDI 31-95,
    50 Hz ticks; mutes after duration), plus colour mode on port 0x80 and
@@ -30,7 +30,7 @@ How to use:
    Credits and sources for the classic games and projects are in README.md
    and section 8 of PROGRAMMING.HTML. Special thanks to Voja Antonić, the
    legend behind Galaksija.
-5. RESET replays the boot animation and resets the emulated machine.
+5. RESET resets the emulated machine and boots straight to READY.
 6. COLOR TEST toggles the 16-colour bars; video mode is shown in the status.
 
 Keys:

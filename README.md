@@ -15,15 +15,8 @@ and sound card.
 
 - **Onboard WS2812 status LED** (GP16, hardware PIO timing):
   - **blue breathing** = waiting for the USB/web app connection
-  - **rainbow** = boot animation playing (power-on/reset)
   - **green** = emulator running / ready
   - **yellow blink** = loading a `.GTP` program
-- **1986-style power-on animation** (4 s, 200 frames at 50 Hz): starfield,
-  rotating spiral galaxy drawn with Galaksija block graphics, "GALAKSIJA II"
-  logo reveal, "RAČUNAR U VAŠOJ KUĆI" / "1986", animated LOADING BASIC bar
-  and "16K OK", then hands off to the original Galaksija ROM. It plays when
-  a browser connects to the USB port and replays on **Reset machine**.
-
 
 - Z80A (MIT `superzazu/z80` core) at 3.072 MHz, 50 Hz frame interrupt
   (61440 T-states/frame).
@@ -45,9 +38,9 @@ and sound card.
   ROM B (4 KB at `0x1000`), original 8x13 character font, 54-key keyboard
   matrix at `0x2000+code`, original screen at `0x2800-0x29FF`. Galaksija 1
   base RAM stays at `0x2800-0x3FFF` (6 KB); the realistic 1986 Galaksija 2.0
-  configuration fits **16 KB total SRAM** at `0x2800-0x67FF`. Boots to the
-  original `READY` prompt (tinted rainbow on the TV); BASIC programs run
-  (`PRINT 1+1`, `SAVE`/`LIST`, etc.).
+  configuration fits **16 KB total SRAM** at `0x2800-0x67FF`. Boots straight
+  to the original `READY` prompt (no boot animation or frontend styling);
+  BASIC programs run (`PRINT 1+1`, `SAVE`/`LIST`, etc.).
 - USB CDC protocol: 512-byte 32x16 screen frames from RP2040 to PC,
   2-byte key press/release events and reset from PC to RP2040.
 - Browser client (`web/`) renders the 256x208 monochrome screen with the
@@ -125,9 +118,8 @@ So no local server or Python is needed:
    or Edge** (Web Serial works from `file://` in Chrome/Edge).
 3. It auto-connects if browser permission was already granted; otherwise
    click the TV screen and pick the `Galaksija 2.0` serial port.
-4. The boot animation plays, then original `@'READY` appears. The animation is
-   a frontend splash only (not part of the 2.0 hardware spec); a real 2.0 board
-   boots straight to `@'READY`.
+4. The board boots directly to the original Galaksija `@'READY` prompt (no
+   boot animation), just like real Galaksija 2.0 hardware.
 
 For development, the same web app also works over localhost:
 

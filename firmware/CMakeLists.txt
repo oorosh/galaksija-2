@@ -11,7 +11,6 @@ add_executable(galaksija2
     src/main.c
     src/emu.c
     src/ay.c
-    src/bootanim.c
     src/led.c
     src/usb_descriptors.c
     src/msc_disk.c

@@ -63,12 +63,12 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   with ROM `SAVE`/`OLD`/`DIR`/`ERASE`) is defined so `.gtp` software loads on
   real hardware; the emulator implements the same interface. Browser `Load
   .GTP` is only a convenience path.
-- **R10 — Boot animation status.** The 1986-style boot animation is **declared
-  an emulator/frontend splash**, not a Galaksija 2.0 hardware feature. A real
-  2.0 board boots straight into ROM A at `@'READY`; no software may depend on
-  the splash. If it is ever advertised as a 2.0 feature, it must first be
-  implemented as a real Z80 ROM program using only spec ports/video, with a
-  period-realistic frame rate.
+- **R10 — No boot animation.** There is no boot animation or frontend
+  splash. Both the emulator and a real 2.0 board boot straight into ROM A and
+  show the original `@'READY` prompt; video output is the machine's screen
+  and attribute RAM unchanged. Any future boot animation must be a real Z80
+  ROM program using only spec ports/video/attributes with a period-realistic
+  frame rate.
 - **R11 — ROM/BASIC 2.0.** Original ROM A/B stay untouched. 2.0 extensions
   live in an 8 KB period EPROM **ROM C** at `0x8000–0x9FFF` with documented
   hooks: port `0x82` bit 0 (reset `1`) overlays ROM C's first 4 KB at
@@ -110,7 +110,7 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 
 Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R8
 (YM2149 chip/ports, host PCM, BASIC `SOUND`/`PLAY` in ROM C, tone conformance
-tests), R10 (boot animation is a frontend splash only), R11 infrastructure
+tests), R10 (no boot animation; boots straight to `@'READY`), R11 infrastructure
 (ROM C at `0x8000-0x9FFF`, port `0x82` overlay, command link `0x2BA9`,
 colour/block-graphics commands) and R13 (host regression suite plus Z80
 conformance programs for colour, sound, ROM C and ROM C graphics in

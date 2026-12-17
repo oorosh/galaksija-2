@@ -339,7 +339,7 @@ CIRCLE 32,24,10            : REM kružnica u sredini
 
 ### Provera kompatibilnosti sa Galaksijom 1
 Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
-1. Boot animacija se završava do originalnog `@'READY`.
+1. Podiže se direktno na originalni `@'READY` (bez boot animacije).
 2. `PRINT 1+1` → `2`; unos programa/LIST/RUN radi.
 3. Učitaj i pokreni bar jedan pravi `.gtp` iz `SOFTWARE/`.
 4. Radi i stari put bez boje ako si dirao video/atribute
