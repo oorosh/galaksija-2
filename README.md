@@ -8,8 +8,8 @@ Serbian manual [`docs/PROGRAMMING.sr.md`](docs/PROGRAMMING.sr.md) (HTML version:
 
 First working milestone of the "parallel universe Galaksija 2.0" project:
 the RP2040-Zero runs a Galaksija 1-compatible emulator and exposes it to a
-PC over native USB CDC. A browser Web Serial app acts as the screen,
-keyboard and (later) sound card.
+PC over native USB CDC. A browser Web Serial app acts as the screen, keyboard
+and sound card.
 
 ## What works now
 
@@ -86,8 +86,9 @@ running unchanged by default):
   tertiary attributes + 1 flags byte (bit 0 = colour, bit 1 = 3-band fg,
   bit 2 = right-half override). Browser renders both mono and colour modes.
 - The web client's **Color test** button toggles a test pattern by writing
-  the extension's mode/attributes from firmware; later Galaksija 2.0 BASIC
-  commands / Z80 programs will use the same port and attribute RAM directly.
+  the extension's mode/attributes from firmware; Galaksija 2.0 BASIC commands
+  (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) and Z80 programs use the same port and
+  attribute RAM directly.
 
 YM2149 sound, colour, ROM C `SOUND`/`PLAY` and block-graphics commands
 (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) are implemented (see above). Still planned:

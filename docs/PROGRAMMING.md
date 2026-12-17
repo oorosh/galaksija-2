@@ -353,7 +353,7 @@ addresses:
 - **Storage**: Galaksija 2.0 flash disk ports and ROM routines
   (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
 
-`SOUND`/`PLAY` (ROMS C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+`SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
 (ROM C `0x9000`–`0x9C00`) are implemented (see §5 and §6); the colour
 attribute aperture is final at `0xE000–0xE5FF` (see §4).
 

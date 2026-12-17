@@ -240,4 +240,4 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - [ ] Define flash-disk storage ports/ROM API and implement in emulator
 - [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE implemented; storage commands remain)
 - [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
-- [x] Add 2.0 conformance test ROM (colours, sound; storage/keyboard conformance ships with those features)
+- [x] Add 2.0 conformance programs (colour, sound, ROM C graphics; storage/keyboard conformance ships with those features)
