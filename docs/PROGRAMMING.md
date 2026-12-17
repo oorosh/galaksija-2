@@ -37,7 +37,7 @@ Not implemented yet (do not rely on these from programs):
 | `0x2800–0x29FF` | video RAM: 512 chars, row-major 32×16 |
 | `0x2A00–0x3FFF` | Galaksija 1 base RAM (system variables, BASIC program) |
 | `0x4000–0x67FF` | Galaksija 2.0 extra RAM: 16 KB total SRAM at `0x2800–0x67FF` |
-| `0xE000–0xE5FF` | **provisional** colour attribute RAM, 3 planes (see §4) |
+| `0xE000–0xE5FF` | colour attribute RAM, 3 planes (see §4) |
 
 BASIC warm-start entry: `PC = 0x0317` (emulator uses this after loading a `.gtp`).
 
@@ -124,9 +124,9 @@ Shifted digits/symbol keys are handled by ROM A.
 Normal colours 0–7 work well as backgrounds with paper foreground; bright
 colours 8–15 work well as foreground on void (all ≥ 6:1 contrast).
 
-### Current attribute access — provisional
+### Attribute access (normative)
 
-The emulator currently maps attributes at **`0xE000–0xE1FF`** (primary),
+Attributes are ordinary memory at **`0xE000–0xE1FF`** (primary),
 **`0xE200–0xE3FF`** (secondary bands) and **`0xE400–0xE5FF`** (tertiary
 right-half override):
 
@@ -152,11 +152,12 @@ right-half override):
         ld      (hl),0x0E      ; right-half foreground = 14 (sunflower)
 ```
 
-**Portability warning:** `0xE000–0xE5FF` collides with a fully expanded 54 KB
-original Galaksija RAM expansion. `docs/SPEC.md` requires moving the three
-512-byte attribute planes to a collision-free I/O port aperture before the 2.0
-hardware contract is frozen. New portable 2.0 software should wait for that
-aperture and use a helper/ROM routine rather than hard-coding `0xE000`.
+**Address is final:** `0xE000–0xE5FF` is the normative Galaksija 2.0 attribute
+aperture (`docs/SPEC.md`). The 2.0 machine has 16 KB SRAM ending at `0x67FF`,
+so the range is free; a real 2.0 video board decodes it and excludes it from
+RAM chip-select. The original 54 KB Galaksija 1 expansion is not part of the
+2.0 configuration, and the proposed port aperture was rejected as unnecessary.
+Write the plane addresses directly (or through a constant/helper).
 
 ---
 
@@ -233,7 +234,7 @@ Galaksija 1 set. Lowercase is not in the original character ROM.
 ### Color attribute quick test (Z80 machine code)
 
 There is not yet a BASIC `COLOR` command. A Z80 test program can write
-attributes directly (current provisional `0xE000–0xE5FF` aperture):
+attributes directly (normative `0xE000–0xE5FF` aperture):
 
 ```asm
 ; paint cell (0,0) background=2(red) fg=15(paper), everything else default
@@ -288,7 +289,9 @@ addresses:
   (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
 - **BASIC 2.0 ROM extension**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
   storage commands, with documented entry points in extra/banked ROM.
-- **Collision-free colour attribute I/O aperture** (replacing `0xE000–0xE5FF`).
+
+The colour attribute aperture is no longer pending: it stays at
+`0xE000–0xE5FF` (see §4).
 
 Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
 hardware-visible interface first, implement it in the emulator core, and add a

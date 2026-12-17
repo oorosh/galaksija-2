@@ -59,12 +59,12 @@ fits a period-realistic **16 KB total SRAM** (`0x2800-0x67FF`): the unchanged
 6 KB Galaksija 1 base at `0x2800-0x3FFF` plus 10 KB in the original expansion
 area at `0x4000-0x67FF`. Period parts: two 8K×8 SRAMs (6264-class) or one
 32K×8 SRAM (62256-class) using half the chip; no larger memory expansion is
-part of the 2.0 spec. Addresses `0x6800-0xDFFF` are unpopulated (except the
-provisional colour attribute window at `0xE000-0xE5FF` noted below).
+part of the 2.0 spec. Addresses `0x6800-0xDFFF` are unpopulated except for the
+colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 
-## Galaksija 2.0 extensions (status and decisions)
+## Galaksija 2.0 extensions (decided and implemented)
 
-### 1. Colour mode (implemented in emulator, needs port-address cleanup)
+### 1. Colour mode (implemented in emulator)
 
 - **Mode port `0x80`** (write-only latch, reset value `1`):
   - bit 0 = colour enable. Clear for legacy mono rendering.
@@ -94,29 +94,33 @@ provisional colour attribute window at `0xE000-0xE5FF` noted below).
   graphics cell split both vertically (3 bands) and horizontally (left/right
   halves) — e.g. a horizontal lying player with yellow head, red body, blue
   pants across two cells.
-- **GAP — attribute access address:** emulator currently maps the three
-  attribute planes at `0xE000-0xE5FF`. On the 16 KB 2.0 board that range is
-  above the fitted RAM (`0x2800-0x67FF`), so the stock configuration does not
-  conflict; however a maxed-out original Galaksija 1 can have up to 54 KB RAM
-  through `0xFFFF`, where `0xE000` would be ordinary expansion RAM.
-  **Decision needed before freeze:** expose all 512-byte attribute RAMs
-  through an I/O port aperture instead (proposal: `0x81` address low, `0x82`
-  address high/bit8 + plane bits, `0x83` data read/write with auto-increment)
-  and remove the `0xE000` memory window, or define a banked window that never
-  collides with expansion RAM. Real hardware would use three 512-byte
-  RAM/latches on the video board behind the I/O decoder.
+- **Attribute access address (decided):** the three attribute planes live at
+  `0xE000-0xE5FF` as ordinary memory; this is the normative aperture, not a
+  provisional window. The 2.0 machine has 16 KB SRAM at `0x2800-0x67FF`, so
+  nothing else maps into `0xE000-0xE5FF` and attribute access needs no I/O
+  cycles. Real hardware decodes `0xE000-0xE5FF` on the video board (three
+  512-byte RAMs/latches behind the address decoder); if a builder fits more
+  than the spec RAM, the RAM chip-select must exclude `0xE000-0xE5FF` so the
+  aperture is collision-free by definition. A 54 KB Galaksija 1 memory
+  expansion is not part of the Galaksija 2.0 configuration. The proposed
+  port aperture (`0x81/0x82/0x83`) is rejected: it would slow every attribute
+  write and force rewriting the existing 2.0 software for no gain on the
+  spec machine. Software uses the documented plane addresses
+  (`0xE000`/`0xE200`/`0xE400`).
 
-### 2. Boot animation (currently emulator-only!)
+### 2. Boot animation (frontend splash — not part of the 2.0 spec)
 
-- Current 1986-style 4-second animation (starfield, spiral, GALAKSIJA II,
+- The 1986-style 4-second animation (starfield, spiral, GALAKSIJA II,
   RAČUNAR U VAŠOJ KUĆI, 1986, LOADING BASIC bar, 16K OK) is rendered by RP2040
-  native C in `firmware/src/bootanim.c`. It does **not** exist on a Z80-based
-  Galaksija 2.0.
-- **Decision needed:** either declare it a frontend/development splash (not
-  part of the 2.0 spec, real hardware boots straight to ROM), **or** make it
-  a real Galaksija 2.0 ROM program using only spec ports/attributes and a
-  simplified frame rate suitable for Z80. The project intent is the latter
-  if it is marketed as a Galaksija 2.0 feature.
+  native C in `firmware/src/bootanim.c` and is a **frontend/development
+  splash only**. Like the CRT styling and the USB CDC/MSC transport, it is not
+  a Galaksija 2.0 hardware feature and no software may depend on it.
+- **Decision:** a real Galaksija 2.0 board boots straight into ROM A at
+  `@'READY` with no animation. The splash is host-side presentation; it does
+  not appear in the machine's port/memory map and is not loaded from ROM.
+  If it is ever advertised as a 2.0 feature, it must first be implemented as
+  a Z80 ROM program using only spec ports/attributes with a period-realistic
+  frame rate.
 
 ### 3. Sound — YM2149 (low-level hardware implemented in emulator)
 
@@ -168,9 +172,9 @@ provisional colour attribute window at `0xE000-0xE5FF` noted below).
 
 ## Feature freeze checklist
 
-- [ ] Move colour attribute planes off `0xE000-0xE5FF` to a collision-free spec aperture
-- [ ] Put the Jadran 16 palette in the spec and ROM/hardware docs
-- [ ] Decide native splash vs real Z80 boot ROM animation
+- [x] Keep colour attribute planes at `0xE000-0xE5FF` as the normative memory aperture (16 KB spec RAM ends at `0x67FF`)
+- [x] Put the Jadran 16 palette in the spec and ROM/hardware docs
+- [x] Decide native splash vs real Z80 boot ROM animation (frontend splash only)
 - [x] Define YM2149 ports/clock and implement emulation (BASIC SOUND/PLAY + conformance tone ROM still pending)
 - [ ] Define flash-disk storage ports/ROM API and implement in emulator
 - [ ] Define ROM C / bank mapping for BASIC 2.0 extensions

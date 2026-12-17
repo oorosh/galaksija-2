@@ -21,8 +21,9 @@
   `RSP_AUDIO 0x84`; web plays via WebAudio (needs a user gesture once).
 - `firmware/src/main.c`: core0 USB CDC protocol + core1 boot animation /
   emulator frames / shared screen mailbox.
-- `firmware/src/bootanim.c`: RP2040-native boot splash (currently not Z80 ROM
-  — known gap in `docs/SPEC.md`).
+- `firmware/src/bootanim.c`: RP2040-native boot splash. It is a frontend
+  splash only (declared so in `docs/SPEC.md`), not a 2.0 hardware feature; a
+  real 2.0 board boots straight to ROM A `@'READY`.
 - `firmware/src/led.c`, `pio/ws2812.pio`: onboard GP16 WS2812 status LED (PIO1).
   Do not use GP16/PIO1 elsewhere.
 - `web/`: EI Niš-style CRT web app. Served both from localhost and directly
@@ -64,8 +65,8 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   `0xE200-0xE3FF`: `(fg_bottom<<4)|fg_middle`, reset `0xFF`; tertiary at
   `0xE400-0xE5FF`: low nibble = right-half (glyph columns 4-7) fg, reset
   `0x0F`. Bit 1 selects top/middle/bottom rows 0-3/4-8/9-12; bit 2 overrides
-  right-half columns. **Known spec gap:** all three planes collide with maxed
-  54 KB original RAM; migration to a port aperture required (`docs/SPEC.md`).
+  right-half columns. **Decided:** this `0xE000-0xE5FF` aperture is normative
+  (16 KB spec RAM ends at `0x67FF`); no port aperture, do not migrate it.
 - **ROM A IRQ handler ends with `JP (IY)`**; IY is reserved (`0x00FD`) and must
   never be clobbered by Z80 hooks/programs running with interrupts enabled.
 - Warm start after loading memory = `PC = 0x0317`. Loaded programs still need

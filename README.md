@@ -54,7 +54,8 @@ running unchanged by default):
   tricolour cells (top/middle/bottom glyph pixel bands); bit 2 splits each cell
   left/right using the tertiary plane. Old Galaksija 1 software never touches
   this port or the attribute RAM, so it runs unchanged.
-- **Colour attribute RAM `0xE000-0xE5FF`**: three 512-byte planes, one entry per
+- **Colour attribute RAM `0xE000-0xE5FF`** (normative aperture): three
+  512-byte planes, one entry per
   32x16 character cell. Primary `0xE000-0xE1FF` = `(bg << 4) | fg_top`,
   secondary `0xE200-0xE3FF` = `(fg_bottom << 4) | fg_middle`, tertiary
   `0xE400-0xE5FF` = right-half foreground (low nibble); reset primary `0x0F`,
@@ -113,7 +114,9 @@ So no local server or Python is needed:
    or Edge** (Web Serial works from `file://` in Chrome/Edge).
 3. It auto-connects if browser permission was already granted; otherwise
    click the TV screen and pick the `Galaksija 2.0` serial port.
-4. The boot animation plays, then original `@'READY` appears.
+4. The boot animation plays, then original `@'READY` appears. The animation is
+   a frontend splash only (not part of the 2.0 hardware spec); a real 2.0 board
+   boots straight to `@'READY`.
 
 For development, the same web app also works over localhost:
 

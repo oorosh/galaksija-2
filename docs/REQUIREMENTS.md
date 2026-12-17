@@ -33,11 +33,12 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   memory, ROM calls, sound chip registers, storage API). Host-side effects
   cannot be the only implementation.
 - **R6 — Collision-free extensions.** New ports/memory/banks must not collide
-  with any original Galaksija address (including the full 54 KB RAM range).
-  The 1.5 KB of colour attribute RAM (primary/secondary/tertiary planes,
-  currently `0xE000-0xE5FF`) must move to a collision-free I/O aperture
-  (proposed: ports `0x81/0x82/0x83`) or equivalent banked scheme before the
-  spec is frozen.
+  with the Galaksija 2.0 machine's address map. The 1.5 KB of colour attribute
+  RAM (primary/secondary/tertiary planes) is mapped at `0xE000-0xE5FF` and is
+  the **normative** aperture: the 2.0 machine has 16 KB SRAM at
+  `0x2800-0x67FF`, so the range is free, and hardware decoding the video board
+  there must exclude it from RAM chip-select on any larger memory fit. The
+  original 54 KB Galaksija 1 expansion is not part of the 2.0 configuration.
 - **R7 — Video/colour contract.** Original mono 32×16 text / 64×48 block mode
   is preserved. Galaksija 2.0 colour mode is controlled by port `0x80` bit 0
   (colour enable, reset default `1`), bit 1 (3-band foreground mode, reset
@@ -60,11 +61,12 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   with ROM `SAVE`/`OLD`/`DIR`/`ERASE`) is defined so `.gtp` software loads on
   real hardware; the emulator implements the same interface. Browser `Load
   .GTP` is only a convenience path.
-- **R10 — Boot animation status.** The 1986-style boot animation must either be
-  formally declared an emulator/frontend splash (not a 2.0 hardware feature),
-  or be implemented as a real Z80 Galaksija 2.0 ROM program using only spec
-  ports/video, with period-realistic frame rate. If advertised as a 2.0
-  feature, the Z80 ROM implementation is required.
+- **R10 — Boot animation status.** The 1986-style boot animation is **declared
+  an emulator/frontend splash**, not a Galaksija 2.0 hardware feature. A real
+  2.0 board boots straight into ROM A at `@'READY`; no software may depend on
+  the splash. If it is ever advertised as a 2.0 feature, it must first be
+  implemented as a real Z80 ROM program using only spec ports/video, with a
+  period-realistic frame rate.
 - **R11 — ROM/BASIC 2.0.** Original ROM A stays untouched. 2.0 extensions
   (colour, graphics, sound, storage commands) live in a defined extra/banked
   ROM (ROM C or banked EPROM) with documented hooks, fitting period EPROM
@@ -90,14 +92,13 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 
 ## Current compliance gaps (to resolve)
 
-1. **R6 — Attribute aperture:** currently at `0xE000-0xE5FF` (3 planes); must move to the
-   collision-free I/O port aperture and update the emulator.
-2. **R10 — Boot animation:** currently RP2040 native C (`bootanim.c`); decide
-   frontend-only declaration vs Z80 2.0 boot ROM implementation.
-3. **R8 — Sound:** low-level YM2149 ports/chip emulation + host PCM playback
+1. **R8 — Sound:** low-level YM2149 ports/chip emulation + host PCM playback
    implemented; BASIC 2.0 `SOUND`/`PLAY` commands and conformance tone ROM
    still pending.
-4. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
+2. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
    API not yet implemented.
-5. **R11 — BASIC 2.0 ROM:** not implemented yet.
-6. **R13 — Conformance/regression ROMs:** not yet added.
+3. **R11 — BASIC 2.0 ROM:** not implemented yet.
+4. **R13 — Conformance/regression ROMs:** not yet added.
+
+Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative) and R10
+(boot animation is a frontend splash only).

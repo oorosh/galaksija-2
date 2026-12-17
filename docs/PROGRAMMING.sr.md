@@ -38,7 +38,7 @@ Još nije implementirano (ne računati na ovo iz programa):
 | `0x2800–0x29FF` | video RAM: 512 znakova, po redovima 32×16 |
 | `0x2A00–0x3FFF` | osnovni RAM Galaksije 1 (sistemske promenljive, BASIC program) |
 | `0x4000–0x67FF` | dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na `0x2800–0x67FF` |
-| `0xE000–0xE5FF` | **privremeno** atributi boje, 3 ravni (vidi §4) |
+| `0xE000–0xE5FF` | atributi boje, 3 ravni (vidi §4) |
 
 Ulazna tačka za BASIC warm start: `PC = 0x0317` (emulator je koristi posle
 učitavanja `.gtp` datoteke).
@@ -127,9 +127,9 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
 Normalne boje 0–7 dobro rade kao pozadina sa papirnom prednjom bojom; svetle
 boje 8–15 dobro rade kao prednja boja na praznini (sve ≥ 6:1 kontrast).
 
-### Trenutni pristup atributima — privremeno
+### Pristup atributima (konačno)
 
-Emulator trenutno mapira atribute na **`0xE000–0xE1FF`** (primarni),
+Atributi su obična memorija na **`0xE000–0xE1FF`** (primarni),
 **`0xE200–0xE3FF`** (sekundarni pojasevi) i **`0xE400–0xE5FF`** (tercijarna
 zamena desne polovine):
 
@@ -156,11 +156,12 @@ zamena desne polovine):
         ld      (hl),0x0E      ; prednja desne polovine = 14 (sunflower)
 ```
 
-**Upozorenje za prenosivost:** `0xE000–0xE5FF` se sudara sa punom originalnom
-proširenom RAM memorijom od 54 KB. `docs/SPEC.md` zahteva premeštanje tri
-ravni atributa od po 512 bajtova na koliziono slobodan I/O port pre zamrzavanja
-2.0 hardverskog ugovora. Novi prenosivi 2.0 softver treba da sačeka taj
-opseg i koristi pomoćnu/ROM rutinu umesto tvrdog kodiranja `0xE000`.
+**Adresa je konačna:** `0xE000–0xE5FF` je zvanični Galaksija 2.0 opseg za
+atribute (`docs/SPEC.md`). Galaksija 2.0 ima 16 KB SRAM koji se završava na
+`0x67FF`, pa je opseg slobodan; stvarna 2.0 video ploča dekodira taj opseg i
+isključuje ga iz RAM chip-select-a. Originalno proširenje od 54 KB je
+Galaksija 1 konfiguracija, ne 2.0, a predloženi I/O port opseg je odbijen kao
+nepotreban. Adrese ravni piši direktno (ili preko konstante/pomoćne rutine).
 
 ---
 
@@ -235,7 +236,7 @@ Galaksije 1. Mala slova ne postoje u originalnom karakter ROM-u.
 
 ### Brzi test atributa boje (Z80 mašinski kod)
 Još ne postoji BASIC naredba `COLOR`. Z80 test program može direktno da piše
-atribute (trenutni privremeni opseg `0xE000–0xE5FF`):
+atribute (zvanični opseg `0xE000–0xE5FF`):
 
 ```asm
 ; oboj ćeliju (0,0): pozadina=2(crvena) prednja=15(papir), ostalo podrazumevano
@@ -291,7 +292,9 @@ rutina:
 - **BASIC 2.0 ROM ekstenzija**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
   naredbe za skladištenje, sa dokumentovanim ulaznim tačkama u dodatnom/banked
   ROM-u.
-- **Koliziono slobodan I/O opseg za atribute boje** (umesto `0xE000–0xE5FF`).
+
+Opseg za atribute boje više nije otvoreno pitanje: ostaje na
+`0xE000–0xE5FF` (vidi §4).
 
 Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
 hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj
