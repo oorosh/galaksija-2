@@ -72,9 +72,14 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   operand at `0x2BAA` to ROM C link `0x8060`, then enters BASIC `NEW`
   (`0x0CD3`/`0x0067`). ROM C keyword table at `0x8100` (entry = keyword,
   `0xA0|page`, offset; dispatcher maps to `0x8000+page*0x400+offset`);
-  unmatched keywords go to ROM B `0x100F`. `SOUND` at `0x8400`, `PLAY` at
-  `0x8800`, 65-entry period table `0x8C00`, mixer masks `0x8D00`. Original
-  ROM A/B binaries stay untouched; running Z80 tests must not set port 0x82.
+  unmatched keywords go to ROM B `0x100F`. Entries: `SOUND` `0x8400`, `PLAY`
+  `0x8800`, `COLOR` `0x9000`, `PLOT` `0x9400`, `LINE` `0x9800`, `CIRCLE`
+  `0x9C00`; helpers `0x8E00`, 65-note period table `0x8C00`, mixer masks
+  `0x8D00`, block masks `0x9E00` (256-aligned), block Y table `0x9F00`.
+  Handlers must preserve IX and the BASIC DE text pointer across `RST $30`
+  (a mismatch makes BASIC print `WHAT?` after an otherwise successful
+  command). Original ROM A/B binaries stay untouched; running Z80 tests must
+  not set port 0x82.
 - Colour mode: port `0x80` bit 0 = colour (reset `1`), bit 1 = 3-band fg
   (reset `0`), bit 2 = right-half fg override (reset `0`). Primary attrs at
   `0xE000-0xE1FF`: `(bg<<4)|fg_top`, reset `0x0F`; secondary at
@@ -114,13 +119,14 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   boot to READY, `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
   `Asteroidi.gtp`, colour conformance (port `0x80` + three attribute planes),
   sound conformance (Z80 writing YM2149 ports `0x00/0x01` -> non-silent
-  PCM), ROM C mapping/overlay (port `0x82`) and BASIC `SOUND`/`PLAY`
+  PCM), ROM C mapping/overlay (port `0x82`), graphics keyword/handler
+  conformance, and BASIC `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`
   regressions. Run it before every commit that touches `firmware/src/`.
 - The same script writes `conf_colour.gtp` / `conf_sound.gtp` /
-  `conf_romc.gtp` (Z80 conformance programs) into the temp build dir; copy
-  one to the `GALAKSIJA2` drive, load it with **Load .GTP**, then type
-  `A=USR(12288)` (colour), `A=USR(12544)` (sound) or `A=USR(12800)` (ROM C)
-  to run it on real hardware.
+  `conf_romc.gtp` / `conf_gfx.gtp` (Z80 conformance programs) into the temp
+  build dir; copy one to the `GALAKSIJA2` drive, load it with **Load .GTP**,
+  then type `A=USR(12288)` (colour), `A=USR(12544)` (sound), `A=USR(12800)`
+  (ROM C) or `A=USR(13056)` (ROM C graphics) to run it on real hardware.
 - Other checks: `fsck.fat -n assets/web.img`, `node --check web/app.js`,
   rebuild cleanly.
 - Useful hardware checks: `lsusb | grep 2e8a`, drive mounts `GALAKSIJA2`,

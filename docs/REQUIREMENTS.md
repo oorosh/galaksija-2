@@ -74,10 +74,10 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   hooks: port `0x82` bit 0 (reset `1`) overlays ROM C's first 4 KB at
   `0x0000–0x0FFF` for cold boot; ROM C init clears the overlay, initialises
   ROM B and redirects the RAM BASIC command link at `0x2BA9` to its
-  dispatcher, which chains to ROM B for unknown keywords. Implemented thus
-  far: `SOUND` and `PLAY` (R8). Remaining 2.0 commands (`COLOR`, `PLOT`,
-  graphics, flash `SAVE`/`OLD`/`DIR`/`ERASE`) join ROM C as their hardware
-  contracts land.
+  dispatcher, which chains to ROM B for unknown keywords. Implemented:
+  `SOUND`/`PLAY` (R8), `COLOR`, `PLOT`, `LINE`, `CIRCLE` (colour + 64×48
+  block graphics). Flash `SAVE`/`OLD`/`DIR`/`ERASE` join ROM C as the R9
+  storage contract lands.
 - **R12 — Keyboard.** The 54-key matrix remains the hardware standard. PS/2 or
   USB keyboard interfaces in any hardware/emulator build map to the same
   matrix codes.
@@ -104,13 +104,15 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 
 1. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
    API not yet implemented.
-2. **R11 — remaining BASIC 2.0 commands:** ROM C/overlay/link + `SOUND`/`PLAY`
-   are implemented; `COLOR`, `PLOT`, graphics and flash-disk commands remain.
+2. **R11 — remaining storage commands:** ROM C/overlay/link, `SOUND`/`PLAY`
+   and `COLOR`/`PLOT`/`LINE`/`CIRCLE` are implemented; flash-disk commands
+   land with R9.
 
 Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R8
 (YM2149 chip/ports, host PCM, BASIC `SOUND`/`PLAY` in ROM C, tone conformance
 tests), R10 (boot animation is a frontend splash only), R11 infrastructure
-(ROM C at `0x8000-0x9FFF`, port `0x82` overlay, command link `0x2BA9`) and
-R13 (host regression suite plus Z80 conformance programs for colour, sound
-and ROM C in `tests/`). R13 stays a standing rule: every new extension adds
-its own conformance program and keeps the suite green.
+(ROM C at `0x8000-0x9FFF`, port `0x82` overlay, command link `0x2BA9`,
+colour/block-graphics commands) and R13 (host regression suite plus Z80
+conformance programs for colour, sound, ROM C and ROM C graphics in
+`tests/`). R13 stays a standing rule: every new extension adds its own
+conformance program and keeps the suite green.

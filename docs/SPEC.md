@@ -198,16 +198,38 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
   ASCII keyword bytes followed by `(0xA0 | page)` and a handler offset byte;
   a match produces `0x2000 | (page<<8) | offset`, remapped by the dispatcher
   to **`0x8000 + page*0x400 + offset`** (hence `SOUND` page 1 → `0x8400`,
-  `PLAY` page 2 → `0x8800`). Unmatched words fall through to ROM B's original
-  table/link at `0x100F`, and the no-match sentinel `0x075B` returns the
-  unchanged `WHAT?`. RAM link `0x2BA9` is also the documented hook for future
-  ROM C commands; the fixed tables are periods at `0x8C00` (65 notes) and
-  mixer masks at `0x8D00`.
-- **Implemented ROM C commands:** `SOUND reg,data`, `PLAY channel,note,duration`
-  (semantics in §3). `SOUND` handler entry `0x8400`, `PLAY` entry `0x8800`.
-- **Still to add in ROM C:** `COLOR`, `PLOT`, `LINE`, `CIRCLE`, and flash-disk
-  storage commands once their storage contract (§4) is defined; ROM C has
-  room within its 8 KB budget.
+  `PLAY` page 2 → `0x8800`, `COLOR` page 4 → `0x9000`, `PLOT` page 5 →
+  `0x9400`, `LINE` page 6 → `0x9800`, `CIRCLE` page 7 → `0x9C00`). Unmatched
+  words fall through to ROM B's original table/link at `0x100F`, and the
+  no-match sentinel `0x075B` returns the unchanged `WHAT?`. RAM link `0x2BA9`
+  is also the documented hook for future ROM C commands; fixed tables are
+  note periods at `0x8C00` (65 entries), mixer masks at `0x8D00`, shared
+  block-graphics helpers at `0x8E00`, block bit masks at `0x9E00` (256-byte
+  aligned) and block-coordinate lookup at `0x9F00` (3 bytes per y).
+- **Implemented ROM C commands:**
+  - `SOUND reg,data`, `PLAY channel,note,duration` — sound semantics in §3.
+    Entry points `0x8400` (`SOUND`) and `0x8800` (`PLAY`).
+  - `COLOR bg,fg` — `bg`/`fg` 0–15. Writes port `0x80 = 1` (colour on,
+    3-band/right-half off), fills primary attributes with `(bg<<4)|fg`,
+    secondary with `(fg<<4)|fg`, tertiary with low nibble `fg` (high nibble
+    0), across all 512 cells. Entry `0x9000`.
+  - `PLOT x,y,c` and block-graphics commands use the **64×48 block grid**
+    (`x` 0–63 left-right, `y` 0–47 top-bottom) on top of the 32×16 character
+    cells: cell column `x/2`, cell row `y/3`, block bit
+    `(y%3)*2 + (x%2)`, cell byte `0x80 | mask` (bits 0=top-left, 1=top-right,
+    2=middle-left, 3=middle-right, 4=bottom-left, 5=bottom-right). Non-block
+    cells are normalised to `0x80` before editing. `PLOT x,y,c` sets the
+    block for `c = 1` or clears it for `c = 0`; out-of-range arguments print
+    `WHAT?`. Entry `0x9400`.
+  - `LINE x1,y1,x2,y2` — Bresenham line on the 64×48 block grid, setting
+    blocks on. Entry `0x9800`.
+  - `CIRCLE x,y,r` — midpoint circle outline on the 64×48 block grid,
+    `r` 0–47, clipped at screen edges, setting blocks on. Entry `0x9C00`.
+  - All graphics commands validate integer arguments and print `WHAT?` on
+    error while returning cleanly to BASIC (DE text pointer and IX arithmetic
+    stack pointer preserved across `RST $30`).
+- **Still to add in ROM C:** flash-disk storage commands once their storage
+  contract (§4) is defined; ROM C has room within its 8 KB budget.
 
 ## Feature freeze checklist
 
@@ -216,6 +238,6 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - [x] Decide native splash vs real Z80 boot ROM animation (frontend splash only)
 - [x] Define YM2149 ports/clock, implement emulation + BASIC `SOUND`/`PLAY` in ROM C, conformance tone ROM in tests
 - [ ] Define flash-disk storage ports/ROM API and implement in emulator
-- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (SOUND/PLAY implemented; graphics/storage commands remain)
+- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE implemented; storage commands remain)
 - [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
 - [x] Add 2.0 conformance test ROM (colours, sound; storage/keyboard conformance ships with those features)

@@ -17,15 +17,15 @@ hardware-visible feature.
   host playback via USB WebAudio; ROM B `OUT` commands and BASIC 2.0
   `SOUND`/`PLAY` commands (ROM C).
 - **ROM C / BASIC 2.0 extension**: 8 KB EPROM at `0x8000–0x9FFF`, boot
-  overlay on port `0x82`, command link hooked at `0x2BA9`; currently provides
-  `SOUND` and `PLAY`.
+  overlay on port `0x82`, command link hooked at `0x2BA9`; provides `SOUND`,
+  `PLAY`, `COLOR`, `PLOT`, `LINE` and `CIRCLE` (64×48 block graphics).
 - 50 Hz frame timing (61440 T-states per frame).
 
 Not implemented yet (do not rely on these from programs):
 - 2.0 flash-disk storage API (`SAVE`/`OLD` on flash) — original cassette
   routines exist, and browser **Load .GTP** injects programs via the emulator
   transport only
-- remaining BASIC 2.0 commands (`COLOR`, `PLOT`, `LINE`, `CIRCLE`, storage)
+- flash-disk BASIC commands (`SAVE`/`OLD`/`DIR`/`ERASE` on the 2.0 flash disk)
 - Hi-res/bitmap video mode
 
 ---
@@ -267,8 +267,10 @@ Galaksija 1 set. Lowercase is not in the original character ROM.
 
 ### Color attribute quick test (Z80 machine code)
 
-There is not yet a BASIC `COLOR` command. A Z80 test program can write
-attributes directly (normative `0xE000–0xE5FF` aperture):
+ROM C already provides BASIC `COLOR bg,fg` (fills all attribute planes and
+enables colour mode) plus block-graphics `PLOT`/`LINE`/`CIRCLE`. A Z80 test
+program can also write attributes directly (normative `0xE000–0xE5FF`
+aperture):
 
 ```asm
 ; paint cell (0,0) background=2(red) fg=15(paper), everything else default
@@ -278,6 +280,37 @@ attributes directly (normative `0xE000–0xE5FF` aperture):
         ld      (hl),0x2F
         ret
 ```
+
+### BASIC 2.0 colour and block graphics (ROM C)
+
+The screen is 32×16 character cells; each cell also holds a **2×3 block
+grid**, giving a **64×48 block canvas** (`x` 0–63 left-right, `y` 0–47
+top-bottom). Block characters are `0x80 | mask` (bits 0=top-left,
+1=top-right, 2=middle-left, 3=middle-right, 4=bottom-left, 5=bottom-right).
+
+```basic
+COLOR 2,14                 : REM red background, yellow foreground, all cells
+PLOT 10,10,1               : REM set one block at x=10,y=10
+PLOT 10,10,0               : REM clear that block
+LINE 0,45,63,45            : REM horizontal line near the bottom
+CIRCLE 32,24,10            : REM circle outline in the middle
+```
+
+- `COLOR bg,fg`: `bg`, `fg` 0–15 (Jadran 16 palette, §4). Sets all 512 cells
+  to `(bg<<4)|fg`; secondary/tertiary planes are set to `fg` so 3-band and
+  right-half modes stay uniform; writes port `0x80 = 1` (colour on, 3-band
+  and right-half off). Invalid values print `WHAT?`.
+- `PLOT x,y,c`: `x` 0–63, `y` 0–47, `c` = 1 set / 0 clear. If the target
+  character cell is not block graphics (`0x80–0xBF`), it is replaced by a
+  blank block cell (`0x80`) first.
+- `LINE x1,y1,x2,y2`: outlines a 1-block-wide Bresenham line, setting blocks.
+- `CIRCLE x,y,r`: midpoint circle outline, `r` 0–47, clipped to the screen,
+  setting blocks. Note the classic integer circle includes both `(0,r)` and
+  `(1,r)`-style points when `r` is small, so some cells hold two bits.
+- Commands run as BASIC statements on one line; use short commands or `:`
+  separators. Invalid arguments print `WHAT?` and return to `READY`.
+  Handler entries: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
+  `CIRCLE 0x9C00`.
 
 ### Loading `.gtp`
 - In the browser TV: **Load .GTP**, choose a file from
@@ -319,11 +352,10 @@ When these land, this guide will be updated with exact registers and helper
 addresses:
 - **Storage**: Galaksija 2.0 flash disk ports and ROM routines
   (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
-- **Remaining BASIC 2.0 ROM C commands**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`
-  and storage command entry points in ROM C (8 KB at `0x8000–0x9FFF`).
 
-`SOUND`/`PLAY` are implemented (see §5); the colour attribute aperture is
-final at `0xE000–0xE5FF` (see §4).
+`SOUND`/`PLAY` (ROMS C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+(ROM C `0x9000`–`0x9C00`) are implemented (see §5 and §6); the colour
+attribute aperture is final at `0xE000–0xE5FF` (see §4).
 
 Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
 hardware-visible interface first, implement it in the emulator core, and add a

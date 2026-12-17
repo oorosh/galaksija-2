@@ -11,7 +11,8 @@
 //   4. colour    - port 0x80 + the three attribute planes, from Z80 code
 //   5. sound     - YM2149 ports 0x00/0x01 change the rendered PCM
 //   6. romc      - ROM C at 0x8000-0x9FFF, boot overlay port 0x82
-//   7. BASIC 2.0 - SOUND/PLAY commands implemented by ROM C
+//   7. BASIC 2.0 - SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE in ROM C
+//   8. romc gfx  - ROM C graphics keyword table/handlers conformance
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +156,7 @@ static int load_gtp(const char *path) {
 #define CONF_COLOUR_ADDR 0x3000
 #define CONF_SOUND_ADDR  0x3100
 #define CONF_ROMC_ADDR   0x3200
+#define CONF_GFX_ADDR    0x3300
 
 // Colour: port 0x80 = 7 (colour + 3-band + right half), one byte into each
 // attribute plane, then DI/HALT so it never returns to BASIC.
@@ -204,6 +206,21 @@ static const uint8_t conf_romc[] = {
     0xAF, 0xD3, 0x80, 0xF3, 0x76,       // fail: XOR A / OUT (0x80),A / DI / HALT
 };
 
+// ROM C graphics conformance: checks the COLOR/PLOT/LINE/CIRCLE keyword
+// table entries (page selectors 4-7), handler entry bytes, block mask table
+// and block-coordinate Y lookup. Pass -> port 0x80 = 7; fail -> 0.
+static const uint8_t conf_gfx[] = {
+    0x3A, 0x0D, 0x81, 0xFE, 0x43, 0xC2, 0x76, 0x00, 0x3A, 0x12, 0x81, 0xFE, 0xA4, 0xC2, 0x6E, 0x00,
+    0x3A, 0x14, 0x81, 0xFE, 0x50, 0xC2, 0x66, 0x00, 0x3A, 0x18, 0x81, 0xFE, 0xA5, 0xC2, 0x5E, 0x00,
+    0x3A, 0x1A, 0x81, 0xFE, 0x4C, 0xC2, 0x56, 0x00, 0x3A, 0x1E, 0x81, 0xFE, 0xA6, 0xC2, 0x4E, 0x00,
+    0x3A, 0x20, 0x81, 0xFE, 0x43, 0xC2, 0x46, 0x00, 0x3A, 0x26, 0x81, 0xFE, 0xA7, 0xC2, 0x3E, 0x00,
+    0x3A, 0x00, 0x90, 0xFE, 0xF1, 0xC2, 0x36, 0x00, 0x3A, 0x00, 0x94, 0xFE, 0xF1, 0xC2, 0x2E, 0x00,
+    0x3A, 0x00, 0x98, 0xFE, 0xF1, 0xC2, 0x26, 0x00, 0x3A, 0x00, 0x9C, 0xFE, 0xF1, 0xC2, 0x1E, 0x00,
+    0x3A, 0x03, 0x9E, 0xFE, 0x08, 0xC2, 0x16, 0x00, 0x3A, 0x05, 0x9F, 0xFE, 0x02, 0xC2, 0x0E, 0x00,
+    0x3A, 0x08, 0x9F, 0xFE, 0x04, 0xC2, 0x06, 0x00, 0x3E, 0x07, 0xD3, 0x80, 0xF3, 0x76, 0xAF, 0xD3,
+    0x80, 0xF3, 0x76,
+};
+
 static void load_code(uint16_t addr, const uint8_t *code, unsigned n) {
     for (unsigned i = 0; i < n; i++) gal_mem_write((uint16_t)(addr + i), code[i]);
 }
@@ -250,6 +267,10 @@ static void emit_all(const char *dir) {
     if (emit_gtp(path, "CONF ROMC", CONF_ROMC_ADDR, conf_romc,
                  sizeof(conf_romc)))
         printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_ROMC_ADDR);
+    snprintf(path, sizeof(path), "%s/conf_gfx.gtp", dir);
+    if (emit_gtp(path, "CONF GFX", CONF_GFX_ADDR, conf_gfx,
+                 sizeof(conf_gfx)))
+        printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_GFX_ADDR);
 }
 
 // --- tests ---------------------------------------------------------------
@@ -371,6 +392,62 @@ static void test_basic_romc(void) {
     frames(60);
     check(ay_get_reg(8) == 0 && ay_get_reg(9) == 0 && ay_get_reg(10) == 0,
           "romc: BASIC PLAY mutes after duration");
+    check(!screen_has("WHAT?"), "romc: BASIC PLAY returns cleanly to BASIC");
+}
+
+static void test_gfx_romc(void) {
+    boot();
+    load_code(CONF_GFX_ADDR, conf_gfx, sizeof(conf_gfx));
+    type_text("A=USR(13056)\n");             // 13056 = 0x3300
+    frames(20);
+    check(gal_color_mode() == 7, "romc: graphics keyword table/handlers conformance");
+    if (gal_color_mode() != 7) {
+        printf("  color_mode=%d (expected 7)\n", gal_color_mode());
+        dump_screen();
+    }
+}
+
+static void test_basic_gfx(void) {
+    boot();
+    type_text("COLOR 2,14\n");
+    frames(10);
+    int col_ok = gal_color_mode() == 1 && gal_attrs()[0] == 0x2E &&
+                 gal_attrs()[511] == 0x2E && gal_attrs2()[0] == 0xEE &&
+                 gal_attrs3()[0] == 0x0E && !screen_has("WHAT?");
+    check(col_ok, "romc: BASIC COLOR bg,fg fills attribute planes");
+    if (!col_ok) dump_screen();
+
+    type_text("COLOR 0,15\nPLOT 1,1,1\n");
+    frames(10);
+    int plot_ok = gal_screen()[0] == 0x88 && !screen_has("WHAT?");
+    check(plot_ok, "romc: BASIC PLOT sets a block pixel");
+    if (!plot_ok) dump_screen();
+    type_text("PLOT 1,1,0\n");
+    frames(10);
+    check(gal_screen()[0] == 0x80 && !screen_has("WHAT?"),
+          "romc: BASIC PLOT clears a block pixel");
+
+    type_text("LINE 0,45,7,45\n");
+    frames(10);
+    int line_ok = gal_screen()[15 * 32 + 0] == 0x83 &&
+                  gal_screen()[15 * 32 + 1] == 0x83 &&
+                  gal_screen()[15 * 32 + 2] == 0x83 &&
+                  gal_screen()[15 * 32 + 3] == 0x83 && !screen_has("WHAT?");
+    check(line_ok, "romc: BASIC LINE draws horizontal blocks");
+    if (!line_ok) dump_screen();
+
+    type_text("CIRCLE 50,40,5\n");
+    frames(10);
+    int circ_ok = gal_screen()[11 * 32 + 25] == 0xB0 &&
+                  gal_screen()[15 * 32 + 25] == 0x83 &&
+                  gal_screen()[13 * 32 + 22] == 0xAA &&
+                  gal_screen()[13 * 32 + 27] == 0xAA && !screen_has("WHAT?");
+    check(circ_ok, "romc: BASIC CIRCLE draws block ring");
+    if (!circ_ok) dump_screen();
+
+    type_text("COLOR 20,0\n");
+    frames(10);
+    check(screen_has("WHAT?"), "romc: BASIC COLOR rejects out-of-range colour");
 }
 
 int main(int argc, char **argv) {
@@ -386,6 +463,9 @@ int main(int argc, char **argv) {
         gal_reset();
         snprintf(path, sizeof(path), "%s/conf_romc.gtp", argv[2]);
         check(load_gtp(path), "emit: conf_romc.gtp parses back");
+        gal_reset();
+        snprintf(path, sizeof(path), "%s/conf_gfx.gtp", argv[2]);
+        check(load_gtp(path), "emit: conf_gfx.gtp parses back");
         return failures ? 1 : 0;
     }
     printf("Galaksija 2.0 host tests\n");
@@ -396,7 +476,9 @@ int main(int argc, char **argv) {
     test_colour();
     test_sound();
     test_romc();
+    test_gfx_romc();
     test_basic_romc();
+    test_basic_gfx();
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures,
            failures == 1 ? "" : "s");
     return failures ? 1 : 0;

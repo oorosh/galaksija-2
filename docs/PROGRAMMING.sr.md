@@ -17,15 +17,15 @@ Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
   reprodukcija u pregledaču preko USB/WebAudio; upravljanje ROM B naredbom
   `OUT` i BASIC 2.0 naredbama `SOUND`/`PLAY` (ROM C).
 - **ROM C / BASIC 2.0 ekstenzija**: 8 KB EPROM na `0x8000–0x9FFF`, boot
-  overlay na portu `0x82`, veza komandi na `0x2BA9`; trenutno daje `SOUND` i
-  `PLAY`.
+  overlay na portu `0x82`, veza komandi na `0x2BA9`; daje `SOUND`, `PLAY`,
+  `COLOR`, `PLOT`, `LINE` i `CIRCLE` (64×48 blok grafika).
 - Tajming od 50 Hz (61440 T-state po frejmu).
 
 Još nije implementirano (ne računati na ovo iz programa):
 - 2.0 API za flash-disk skladištenje (`SAVE`/`OLD` na flash) — originalne
   kaseta rutine postoje, a **Load .GTP** u pregledaču ubacuje programe samo
   preko emulatorskog transporta
-- preostale BASIC 2.0 naredbe (`COLOR`, `PLOT`, `LINE`, `CIRCLE`, skladištenje)
+- BASIC naredbe za flash-disk (`SAVE`/`OLD`/`DIR`/`ERASE` na 2.0 flash disku)
 - hi-res/bitmap video režim
 
 ---
@@ -268,8 +268,9 @@ Originalne BASIC naredbe (`PRINT`, `INPUT`, `IF/ELSE`, `FOR/NEXT`, `GOTO`,
 Galaksije 1. Mala slova ne postoje u originalnom karakter ROM-u.
 
 ### Brzi test atributa boje (Z80 mašinski kod)
-Još ne postoji BASIC naredba `COLOR`. Z80 test program može direktno da piše
-atribute (zvanični opseg `0xE000–0xE5FF`):
+ROM C već daje BASIC naredbu `COLOR bg,fg` (puni sve ravni atributa i
+uključuje režim boje), kao i blok grafiku `PLOT`/`LINE`/`CIRCLE`. Z80 test
+program može i direktno da piše atribute (zvanični opseg `0xE000–0xE5FF`):
 
 ```asm
 ; oboj ćeliju (0,0): pozadina=2(crvena) prednja=15(papir), ostalo podrazumevano
@@ -279,6 +280,38 @@ atribute (zvanični opseg `0xE000–0xE5FF`):
         ld      (hl),0x2F
         ret
 ```
+
+### BASIC 2.0 boja i blok grafika (ROM C)
+
+Ekran je 32×16 znakovnih ćelija; svaka ćelija nosi i **2×3 blok mrežu**, što
+daje **64×48 blok platno** (`x` 0–63 levo-desno, `y` 0–47 gore-dole). Blok
+znakovi su `0x80 | maska` (bitovi 0=gore-levo, 1=gore-desno, 2=sredina-levo,
+3=sredina-desno, 4=dole-levo, 5=dole-desno).
+
+```basic
+COLOR 2,14                 : REM crvena pozadina, žuta prednja boja, sve ćelije
+PLOT 10,10,1               : REM upali blok na x=10,y=10
+PLOT 10,10,0               : REM ugasi taj blok
+LINE 0,45,63,45            : REM horizontalna linija pri dnu
+CIRCLE 32,24,10            : REM kružnica u sredini
+```
+
+- `COLOR bg,fg`: `bg`, `fg` 0–15 (paleta Jadran 16, §4). Postavlja svih 512
+  ćelija na `(bg<<4)|fg`; sekundarna/tercijarna ravan se puni sa `fg` da
+  režimi 3 pojasa i desne polovine ostanu jednaki; upisuje port `0x80 = 1`
+  (boja uključena, 3 pojasa i desna polovina isključeni). Pogrešne vrednosti
+  daju `WHAT?`.
+- `PLOT x,y,c`: `x` 0–63, `y` 0–47, `c` = 1 upali / 0 ugasi. Ako ciljna
+  znakovna ćelija nije blok grafika (`0x80–0xBF`), prvo se zameni praznom
+  blok ćelijom (`0x80`).
+- `LINE x1,y1,x2,y2`: Bresenham linija širine 1 bloka, upisuje blokove.
+- `CIRCLE x,y,r`: kružnica midpoint algoritmom, `r` 0–47, isečena na ivicama
+  ekrana, upisuje blokove. Klasična celobrojna kružnica za mali `r` uključuje
+  i tačke tipa `(0,r)` i `(1,r)`, pa neke ćelije imaju dva bita.
+- Naredbe se izvršavaju kao BASIC iskazi u jednoj liniji; koristi kratke
+  naredbe ili `:` razdelnike. Pogrešni argumenti daju `WHAT?` i vraćaju na
+  `READY`. Ulazi: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
+  `CIRCLE 0x9C00`.
 
 ### Učitavanje `.gtp` datoteke
 - U web TV-u: **Load .GTP**, izaberi datoteku iz `GALAKSIJA2/SOFTWARE/`
@@ -320,11 +353,10 @@ Kada budu gotovi, ovaj priručnik će dobiti tačne registre i adrese pomoćnih
 rutina:
 - **Skladištenje**: portovi Galaksija 2.0 flash diska i ROM rutine
   (`SAVE`/`OLD`/`DIR`/`ERASE`), uz originalnu podršku za kasetu.
-- **Preostale BASIC 2.0 ROM C naredbe**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`
-  i ulazne tačke za skladištenje u ROM C (8 KB na `0x8000–0x9FFF`).
 
-`SOUND`/`PLAY` su implementirani (vidi §5); opseg za atribute boje je konačan
-na `0xE000–0xE5FF` (vidi §4).
+`SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) i `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+(ROM C `0x9000`–`0x9C00`) su implementirani (vidi §5 i §6); opseg za atribute
+boje je konačan na `0xE000–0xE5FF` (vidi §4).
 
 Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
 hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj

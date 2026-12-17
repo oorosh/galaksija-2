@@ -36,9 +36,11 @@ keyboard and (later) sound card.
   by `tools/make_romc.py`). Port `0x82` bit 0 (reset `1`) overlays its first
   4 KB at `0x0000-0x0FFF` for cold boot; ROM C init clears the overlay,
   initialises ROM B and hooks the RAM BASIC command link at `0x2BA9`,
-  chaining unknown keywords to ROM B. Currently provides `SOUND` (raw YM2149
-  register write) and `PLAY` (channels A/B/C, MIDI notes 31-95, duration in
-  50 Hz ticks, auto-mute). Original ROM A/B binaries stay untouched.
+  chaining unknown keywords to ROM B. Provides `SOUND` (raw YM2149 register
+  write), `PLAY` (channels A/B/C, MIDI notes 31-95, duration in 50 Hz ticks,
+  auto-mute), `COLOR bg,fg` (fills all attribute planes and enables colour),
+  and 64×48 block-graphics `PLOT x,y,c`, `LINE x1,y1,x2,y2` and
+  `CIRCLE x,y,r`. Original ROM A/B binaries stay untouched.
 - **Galaksija 1 backward compatibility:** original ROM A (4 KB at `0x0000`),
   ROM B (4 KB at `0x1000`), original 8x13 character font, 54-key keyboard
   matrix at `0x2000+code`, original screen at `0x2800-0x29FF`. Galaksija 1
@@ -87,9 +89,9 @@ running unchanged by default):
   the extension's mode/attributes from firmware; later Galaksija 2.0 BASIC
   commands / Z80 programs will use the same port and attribute RAM directly.
 
-YM2149 sound, colour and the ROM C `SOUND`/`PLAY` commands are implemented
-(see above). Still planned: hi-res/bitmap mode, flash disk, remaining ROM C
-commands (`COLOR`, `PLOT`, graphics, storage).
+YM2149 sound, colour, ROM C `SOUND`/`PLAY` and block-graphics commands
+(`COLOR`/`PLOT`/`LINE`/`CIRCLE`) are implemented (see above). Still planned:
+hi-res/bitmap mode and the Galaksija 2.0 flash disk + its storage commands.
 
 ## Flash the RP2040-Zero
 
@@ -288,11 +290,13 @@ host with `cc` — no Pico SDK, no board — and runs the R13 suite: boot to
 and sound conformance (Z80 code writing YM2149 ports `0x00/0x01`).
 
 The suite also covers ROM C: mapping at `0x8000`, the port `0x82` boot
-overlay, and BASIC `SOUND`/`PLAY` registers and audio output. The script
-emits three Z80 conformance programs as `.gtp` files (`conf_colour.gtp`,
-`conf_sound.gtp`, `conf_romc.gtp`). Copy one to the `GALAKSIJA2` drive, load
-it with **Load .GTP**, then type `A=USR(12288)` (colour), `A=USR(12544)`
-(sound) or `A=USR(12800)` (ROM C) to run the same test on real hardware.
+overlay, graphics keyword/handler tables, and BASIC `SOUND`/`PLAY` registers
+/audio plus `COLOR`/`PLOT`/`LINE`/`CIRCLE` drawing. The script emits four Z80
+conformance programs as `.gtp` files (`conf_colour.gtp`, `conf_sound.gtp`,
+`conf_romc.gtp`, `conf_gfx.gtp`). Copy one to the `GALAKSIJA2` drive, load it
+with **Load .GTP**, then type `A=USR(12288)` (colour), `A=USR(12544)` (sound),
+`A=USR(12800)` (ROM C) or `A=USR(13056)` (ROM C graphics) to run the same
+test on real hardware.
 
 ## Rebuild
 
