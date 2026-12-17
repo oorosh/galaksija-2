@@ -10,6 +10,8 @@
 //   3. loader    - real .gtp load via gal_mem_write + warm start, then RUN
 //   4. colour    - port 0x80 + the three attribute planes, from Z80 code
 //   5. sound     - YM2149 ports 0x00/0x01 change the rendered PCM
+//   6. romc      - ROM C at 0x8000-0x9FFF, boot overlay port 0x82
+//   7. BASIC 2.0 - SOUND/PLAY commands implemented by ROM C
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,6 +154,7 @@ static int load_gtp(const char *path) {
 // hardware. `--emit DIR` writes them as .gtp files for the GALAKSIJA2 drive.
 #define CONF_COLOUR_ADDR 0x3000
 #define CONF_SOUND_ADDR  0x3100
+#define CONF_ROMC_ADDR   0x3200
 
 // Colour: port 0x80 = 7 (colour + 3-band + right half), one byte into each
 // attribute plane, then DI/HALT so it never returns to BASIC.
@@ -172,6 +175,33 @@ static const uint8_t conf_sound[] = {
     0x3E, 0x07, 0xD3, 0x00,             // LD A,07 / OUT (0),A  select R7
     0x3E, 0x3E, 0xD3, 0x01,             // LD A,3E / OUT (1),A  mixer
     0xF3, 0x76,                         // DI / HALT
+};
+
+// ROM C: check the extension ROM mapping at 0x8000 and the port 0x82 boot
+// overlay at 0x0000 (bit 0 = 1 shows ROM C's first 4 KB, 0 restores ROM A;
+// ROM B at 0x1000 never moves). Pass -> port 0x80 = 7; fail -> 0.
+static const uint8_t conf_romc[] = {
+    0x3E, 0x00, 0xD3, 0x82,             // LD A,0 / OUT (0x82),A
+    0xDB, 0x82, 0xB7, 0x20, 0x3E,       // IN A,(82) / OR A / JR NZ,fail
+    0x3A, 0x00, 0x00, 0xFE, 0xF3,       // LD A,(0000) / CP F3 (ROM A)
+    0x20, 0x37,                         // JR NZ,fail
+    0x3A, 0x00, 0x10, 0xFE, 0x2A,       // LD A,(1000) / CP 2A (ROM B)
+    0x20, 0x30,                         // JR NZ,fail
+    0x3A, 0x00, 0x80, 0xFE, 0xC3,       // LD A,(8000) / CP C3 (ROM C)
+    0x20, 0x29,                         // JR NZ,fail
+    0x3E, 0x01, 0xD3, 0x82,             // LD A,1 / OUT (0x82),A
+    0xDB, 0x82, 0xFE, 0x01,             // IN A,(82) / CP 1
+    0x20, 0x1F,                         // JR NZ,fail
+    0x3A, 0x00, 0x00, 0xFE, 0xC3,       // LD A,(0000) / CP C3 (ROM C overlay)
+    0x20, 0x18,                         // JR NZ,fail
+    0x3A, 0x00, 0x10, 0xFE, 0x2A,       // LD A,(1000) / CP 2A (ROM B still)
+    0x20, 0x11,                         // JR NZ,fail
+    0x3E, 0x00, 0xD3, 0x82,             // LD A,0 / OUT (0x82),A
+    0x3A, 0x00, 0x00, 0xFE, 0xF3,       // LD A,(0000) / CP F3 (ROM A again)
+    0x20, 0x06,                         // JR NZ,fail
+    0x3E, 0x07, 0xD3, 0x80,             // LD A,7 / OUT (0x80),A (pass)
+    0xF3, 0x76,                         // DI / HALT
+    0xAF, 0xD3, 0x80, 0xF3, 0x76,       // fail: XOR A / OUT (0x80),A / DI / HALT
 };
 
 static void load_code(uint16_t addr, const uint8_t *code, unsigned n) {
@@ -216,6 +246,10 @@ static void emit_all(const char *dir) {
     if (emit_gtp(path, "CONF SOUND", CONF_SOUND_ADDR, conf_sound,
                  sizeof(conf_sound)))
         printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_SOUND_ADDR);
+    snprintf(path, sizeof(path), "%s/conf_romc.gtp", dir);
+    if (emit_gtp(path, "CONF ROMC", CONF_ROMC_ADDR, conf_romc,
+                 sizeof(conf_romc)))
+        printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_ROMC_ADDR);
 }
 
 // --- tests ---------------------------------------------------------------
@@ -294,6 +328,51 @@ static void test_sound(void) {
     check(peak > 100, "sound: Z80 tone A through ports 0x00/0x01 produces PCM");
 }
 
+static void test_romc(void) {
+    boot();
+    load_code(CONF_ROMC_ADDR, conf_romc, sizeof(conf_romc));
+    type_text("A=USR(12800)\n");              // 12800 = 0x3200
+    frames(20);
+    check(gal_color_mode() == 7, "romc: ROM C at 0x8000 and port 0x82 overlay");
+    if (gal_color_mode() != 7) {
+        printf("  color_mode=%d (expected 7)\n", gal_color_mode());
+        dump_screen();
+    }
+}
+
+static void test_basic_romc(void) {
+    static int16_t buf[441];
+    boot();
+    type_text("SOUND 0,180\nSOUND 1,1\nSOUND 8,15\nSOUND 7,62\n");
+    frames(10);
+    int snd_ok = ay_get_reg(0) == 180 && ay_get_reg(1) == 1 &&
+                 ay_get_reg(8) == 15 && ay_get_reg(7) == 62;
+    check(snd_ok, "romc: BASIC SOUND reg,data writes YM2149 registers");
+    if (!snd_ok) {
+        printf("  R0=%u R1=%u R7=%u R8=%u\n", ay_get_reg(0), ay_get_reg(1),
+               ay_get_reg(7), ay_get_reg(8));
+        dump_screen();
+    }
+    int peak = 0;
+    ay_render(buf, 441);
+    for (int i = 0; i < 441; i++) if (buf[i] > peak) peak = buf[i];
+    check(peak > 100, "romc: BASIC SOUND produces PCM tone");
+
+    type_text("PLAY 1,60,25\n");              // channel B, MIDI 60, 25 ticks
+    // Still inside PLAY's 25-frame wait: tone B on, period 734 (0x02DE).
+    int play_ok = ay_get_reg(2) == 0xDE && ay_get_reg(3) == 0x02 &&
+                  ay_get_reg(7) == 0x3D && ay_get_reg(9) == 15;
+    check(play_ok, "romc: BASIC PLAY sets tone/mixer/volume while playing");
+    if (!play_ok) {
+        printf("  R2=%02X R3=%02X R7=%02X R9=%u\n", ay_get_reg(2),
+               ay_get_reg(3), ay_get_reg(7), ay_get_reg(9));
+        dump_screen();
+    }
+    frames(60);
+    check(ay_get_reg(8) == 0 && ay_get_reg(9) == 0 && ay_get_reg(10) == 0,
+          "romc: BASIC PLAY mutes after duration");
+}
+
 int main(int argc, char **argv) {
     if (argc > 2 && strcmp(argv[1], "--emit") == 0) {
         char path[512];
@@ -304,6 +383,9 @@ int main(int argc, char **argv) {
         gal_reset();
         snprintf(path, sizeof(path), "%s/conf_sound.gtp", argv[2]);
         check(load_gtp(path), "emit: conf_sound.gtp parses back");
+        gal_reset();
+        snprintf(path, sizeof(path), "%s/conf_romc.gtp", argv[2]);
+        check(load_gtp(path), "emit: conf_romc.gtp parses back");
         return failures ? 1 : 0;
     }
     printf("Galaksija 2.0 host tests\n");
@@ -313,6 +395,8 @@ int main(int argc, char **argv) {
     test_classic();
     test_colour();
     test_sound();
+    test_romc();
+    test_basic_romc();
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures,
            failures == 1 ? "" : "s");
     return failures ? 1 : 0;

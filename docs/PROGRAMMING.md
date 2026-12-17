@@ -14,15 +14,18 @@ hardware-visible feature.
 - **Original memory map and timing** (Z80A @ 3.072 MHz, 50 Hz IRQ).
 - **Colour mode** (2.0 extension, enabled by default).
 - **Sound**: YM2149 PSG at 3.072 MHz (3 tone channels, noise, envelope);
-  host playback via USB WebAudio; drive it with ROM B `OUT` commands.
+  host playback via USB WebAudio; ROM B `OUT` commands and BASIC 2.0
+  `SOUND`/`PLAY` commands (ROM C).
+- **ROM C / BASIC 2.0 extension**: 8 KB EPROM at `0x8000–0x9FFF`, boot
+  overlay on port `0x82`, command link hooked at `0x2BA9`; currently provides
+  `SOUND` and `PLAY`.
 - 50 Hz frame timing (61440 T-states per frame).
 
 Not implemented yet (do not rely on these from programs):
-- BASIC `SOUND`/`PLAY` commands (the YM2149 hardware/ports work)
 - 2.0 flash-disk storage API (`SAVE`/`OLD` on flash) — original cassette
   routines exist, and browser **Load .GTP** injects programs via the emulator
   transport only
-- BASIC 2.0 extension ROM (`COLOR`, `PLOT`, etc. commands)
+- remaining BASIC 2.0 commands (`COLOR`, `PLOT`, `LINE`, `CIRCLE`, storage)
 - Hi-res/bitmap video mode
 
 ---
@@ -37,7 +40,15 @@ Not implemented yet (do not rely on these from programs):
 | `0x2800–0x29FF` | video RAM: 512 chars, row-major 32×16 |
 | `0x2A00–0x3FFF` | Galaksija 1 base RAM (system variables, BASIC program) |
 | `0x4000–0x67FF` | Galaksija 2.0 extra RAM: 16 KB total SRAM at `0x2800–0x67FF` |
+| `0x8000–0x9FFF` | ROM C, 8 KB Galaksija 2.0 extension EPROM (BASIC 2.0 commands) |
 | `0xE000–0xE5FF` | colour attribute RAM, 3 planes (see §4) |
+
+**Port `0x82` (boot overlay latch, reset bit 0 = 1):** while bit 0 is set,
+reads at `0x0000–0x0FFF` come from ROM C's first 4 KB instead of ROM A.
+ROM C's cold-start code clears it at boot, revealing the untouched ROM A and
+ROM B and installing the `SOUND`/`PLAY` command link. Applications must not
+set port `0x82` unless they intentionally remap the low 4 KB; writing 0
+restores ROM A. (Reading port `0x82` returns bit 0.)
 
 BASIC warm-start entry: `PC = 0x0317` (emulator uses this after loading a `.gtp`).
 
@@ -186,7 +197,30 @@ Frequencies: tone `f = clock / (16 × TP)` (TP=0 treated as 1);
 noise shift `f = clock / (16 × NP)`; envelope 32 half-steps of
 `8 × EP` clocks each. Example: TP=436 → ~440 Hz at 3.072 MHz.
 
-### Test tone from BASIC
+### BASIC 2.0 `SOUND` and `PLAY` (ROM C)
+
+ROM C is already linked at boot; no `USR(4096)` needed for these commands:
+
+```basic
+SOUND 0,180      : REM select AY R0, write 180
+SOUND 1,1        : REM select AY R1, write 1 (TP = 436 ~ 440 Hz)
+SOUND 8,15       : REM channel A volume 15
+SOUND 7,254      : REM mixer: tone A only, noise off
+PLAY 1,60,25     : REM channel B, MIDI 60 (C4), 25 ticks = 0.5 s, then mute
+```
+
+- `SOUND reg,data` writes `data` to AY register `reg & 15` (same register
+  select/data ports 0xBE/0xBF under the hood).
+- `PLAY channel,note,duration`: `channel` 0=A, 1=B, 2=C; `note` MIDI 31–95
+  (G1–B6, equal-tempered, A4=440 Hz); `duration` in 50 Hz ticks (20 ms each,
+  0–32767). It programs that channel's tone period, volume 15 and mixer (only
+  the chosen tone, no noise), waits with interrupts enabled, then mutes all
+  three volumes (`R8–R10 = 0`). `PLAY` blocks BASIC while the note sounds
+  (use short durations for sound effects). Invalid arguments print `WHAT?`.
+- Preset period table: 65 entries at `0x8C00`; mixer masks at `0x8D00`;
+  command handlers at `0x8400` (`SOUND`) and `0x8800` (`PLAY`).
+
+### Test tone from BASIC using ROM B `OUT`
 
 ROM B provides `OUT port,value`. Initialise ROM B first with `A=USR(4096)`
 (one-time per reset), then at `READY`:
@@ -283,15 +317,13 @@ Before calling a program/firmware change done, verify:
 
 When these land, this guide will be updated with exact registers and helper
 addresses:
-- **BASIC sound**: `SOUND`/`PLAY` commands in the 2.0 ROM (low-level YM2149
-  ports are already available; see §5).
 - **Storage**: Galaksija 2.0 flash disk ports and ROM routines
   (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
-- **BASIC 2.0 ROM extension**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
-  storage commands, with documented entry points in extra/banked ROM.
+- **Remaining BASIC 2.0 ROM C commands**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`
+  and storage command entry points in ROM C (8 KB at `0x8000–0x9FFF`).
 
-The colour attribute aperture is no longer pending: it stays at
-`0xE000–0xE5FF` (see §4).
+`SOUND`/`PLAY` are implemented (see §5); the colour attribute aperture is
+final at `0xE000–0xE5FF` (see §4).
 
 Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
 hardware-visible interface first, implement it in the emulator core, and add a

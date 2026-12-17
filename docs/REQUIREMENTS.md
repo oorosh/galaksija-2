@@ -55,7 +55,9 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   clocked at 3.072 MHz, with a small speaker/amp circuit on real hardware.
   Emulator implements the chip/ports and streams 22050 Hz PCM over USB
   (`RSP_AUDIO 0x84`); host audio is only the output path. BASIC 2.0
-  `SOUND`/`PLAY` commands remain to be added to ROM.
+  `SOUND reg,data` (raw YM2149 register write) and `PLAY
+  channel,note,duration` (channel 0–2, MIDI note 31–95, 50 Hz ticks, mutes
+  after duration) are implemented in ROM C.
 - **R9 — Storage contract.** Original cassette interface is preserved. A
   Galaksija 2.0 instant-cassette flash disk (flash/EEPROM/SD on defined ports
   with ROM `SAVE`/`OLD`/`DIR`/`ERASE`) is defined so `.gtp` software loads on
@@ -67,10 +69,15 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   the splash. If it is ever advertised as a 2.0 feature, it must first be
   implemented as a real Z80 ROM program using only spec ports/video, with a
   period-realistic frame rate.
-- **R11 — ROM/BASIC 2.0.** Original ROM A stays untouched. 2.0 extensions
-  (colour, graphics, sound, storage commands) live in a defined extra/banked
-  ROM (ROM C or banked EPROM) with documented hooks, fitting period EPROM
-  capacities.
+- **R11 — ROM/BASIC 2.0.** Original ROM A/B stay untouched. 2.0 extensions
+  live in an 8 KB period EPROM **ROM C** at `0x8000–0x9FFF` with documented
+  hooks: port `0x82` bit 0 (reset `1`) overlays ROM C's first 4 KB at
+  `0x0000–0x0FFF` for cold boot; ROM C init clears the overlay, initialises
+  ROM B and redirects the RAM BASIC command link at `0x2BA9` to its
+  dispatcher, which chains to ROM B for unknown keywords. Implemented thus
+  far: `SOUND` and `PLAY` (R8). Remaining 2.0 commands (`COLOR`, `PLOT`,
+  graphics, flash `SAVE`/`OLD`/`DIR`/`ERASE`) join ROM C as their hardware
+  contracts land.
 - **R12 — Keyboard.** The 54-key matrix remains the hardware standard. PS/2 or
   USB keyboard interfaces in any hardware/emulator build map to the same
   matrix codes.
@@ -95,15 +102,15 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 
 ## Current compliance gaps (to resolve)
 
-1. **R8 — Sound:** low-level YM2149 ports/chip emulation + host PCM playback
-   implemented, with a tone conformance program in `tests/`; BASIC 2.0
-   `SOUND`/`PLAY` commands still pending.
-2. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
+1. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
    API not yet implemented.
-3. **R11 — BASIC 2.0 ROM:** not implemented yet.
+2. **R11 — remaining BASIC 2.0 commands:** ROM C/overlay/link + `SOUND`/`PLAY`
+   are implemented; `COLOR`, `PLOT`, graphics and flash-disk commands remain.
 
-Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R10
-(boot animation is a frontend splash only) and R13 (host regression suite plus
-Z80 conformance programs for colour and sound in `tests/`). R13 stays a
-standing rule: every new extension adds its own conformance program and keeps
-the suite green.
+Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R8
+(YM2149 chip/ports, host PCM, BASIC `SOUND`/`PLAY` in ROM C, tone conformance
+tests), R10 (boot animation is a frontend splash only), R11 infrastructure
+(ROM C at `0x8000-0x9FFF`, port `0x82` overlay, command link `0x2BA9`) and
+R13 (host regression suite plus Z80 conformance programs for colour, sound
+and ROM C in `tests/`). R13 stays a standing rule: every new extension adds
+its own conformance program and keeps the suite green.

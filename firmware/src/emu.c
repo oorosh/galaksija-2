@@ -4,6 +4,7 @@
 
 #include "z80.h"
 #include "roms.h"
+#include "romc.h"
 #include "ay.h"
 
 #define CPU_HZ 3072000u
@@ -11,6 +12,7 @@
 #define FRAME_CYCLES (CPU_HZ / FRAME_HZ)   // 61440 T-states
 
 #define IO_CTRL_PORT 0x80u
+#define ROMC_CTRL_PORT 0x82u
 #define ATTR_BASE    0xE000u
 #define ATTR2_BASE   0xE200u
 #define ATTR3_BASE   0xE400u
@@ -22,13 +24,18 @@ static uint8_t attrs[GAL_ATTR_COUNT];     // 0xE000..0xE1FF (bg + top fg)
 static uint8_t attrs2[GAL_ATTR_COUNT];    // 0xE200..0xE3FF (mid/bottom fg)
 static uint8_t attrs3[GAL_ATTR_COUNT];    // 0xE400..0xE5FF (right-half fg)
 static uint8_t color_mode;                // port 0x80 latch bits 0-2
+static uint8_t romc_overlay;              // port 0x82 bit 0: ROM C at 0x0000
 static bool color_demo_active;
 static z80 cpu;
 static uint32_t target_cycles;
 
 static uint8_t gal_read(void *user, uint16_t addr) {
     (void)user;
-    if (addr < 0x1000) return GAL_ROM_A[addr];
+    if (addr < 0x1000) {
+        // Boot overlay: ROM C first 4 KB replaces ROM A while port 0x82 bit 0 = 1.
+        if (romc_overlay) return GAL_ROM_C[addr];
+        return GAL_ROM_A[addr];
+    }
     if (addr < 0x2000) return GAL_ROM_B[addr - 0x1000];
     if (addr < 0x2800) {
         int k = (int)addr - 0x2000;
@@ -36,6 +43,7 @@ static uint8_t gal_read(void *user, uint16_t addr) {
         return 0xFF;
     }
     if (addr < 0x6800) return ram[addr - 0x2800];
+    if (addr >= 0x8000 && addr < 0xA000) return GAL_ROM_C[addr - 0x8000];
     if (addr >= ATTR_BASE && addr < ATTR_BASE + GAL_ATTR_COUNT) {
         return attrs[addr - ATTR_BASE];
     }
@@ -64,6 +72,7 @@ static void gal_write(void *user, uint16_t addr, uint8_t value) {
 static uint8_t gal_port_in(z80 *z, uint8_t port) {
     (void)z;
     if (port == IO_CTRL_PORT) return color_mode;
+    if (port == ROMC_CTRL_PORT) return romc_overlay;
     // AY/YM2149 is write-only on the Galaksija sound interface.
     return 0xFF;
 }
@@ -72,6 +81,8 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
     (void)z;
     if (port == IO_CTRL_PORT) {
         color_mode = value & 7;
+    } else if (port == ROMC_CTRL_PORT) {
+        romc_overlay = value & 1;
     } else if (port == 0x00 || port == 0xBE) {
         ay_select(value);
     } else if (port == 0x01 || port == 0xBF) {
@@ -90,6 +101,7 @@ void gal_reset(void) {
     // default, 3-band and right-half override modes off (bits 1-2 = 0). Old
     // Galaksija 1 software never touches attrs/port 0x80, so it runs unchanged.
     color_mode = 1;
+    romc_overlay = 1;   // boot: ROM C first 4 KB responds at 0x0000
     color_demo_active = false;
     ay_reset();
 

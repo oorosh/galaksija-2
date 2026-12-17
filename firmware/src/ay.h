@@ -18,5 +18,6 @@ void ay_reset(void);
 void ay_select(uint8_t reg);
 void ay_write(uint8_t value);
 void ay_render(int16_t *out, uint32_t count);
+uint8_t ay_get_reg(uint8_t reg);   // test/conformance introspection
 
 #endif

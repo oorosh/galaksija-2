@@ -10,6 +10,10 @@ How to use:
    the TV screen and choose the Galaksija 2.0 serial port (COMx / ttyACM0).
 3. The 1986-style boot animation plays, then the original Galaksija 1
    READY prompt appears. Old Galaksija 1 BASIC software runs unchanged.
+   Galaksija 2.0 adds ROM C sound commands: SOUND reg,data (raw YM2149
+   register write) and PLAY channel,note,duration (channel 0-2, MIDI 31-95,
+   50 Hz ticks; mutes after duration), plus colour mode on port 0x80 and
+   attribute RAM 0xE000-0xE5FF (see PROGRAMMING.HTML).
 4. Use LOAD .GTP to load tape programs. The SOFTWARE folder on this drive
    contains 57 classic Galaksija .gtp programs plus AYTEST.GTP,
    JumpingJack2.gtp and TetrisPlus2.gtp. The SOFTWARE 2.0 folder contains the

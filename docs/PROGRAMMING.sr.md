@@ -15,15 +15,17 @@ Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
 - **Režim boje** (2.0 ekstenzija, podrazumevano uključen).
 - **Zvuk**: YM2149 PSG na 3.072 MHz (3 tonska kanala, šum, envelope);
   reprodukcija u pregledaču preko USB/WebAudio; upravljanje ROM B naredbom
-  `OUT` (dok BASIC 2.0 `SOUND`/`PLAY` ne budu dodati).
+  `OUT` i BASIC 2.0 naredbama `SOUND`/`PLAY` (ROM C).
+- **ROM C / BASIC 2.0 ekstenzija**: 8 KB EPROM na `0x8000–0x9FFF`, boot
+  overlay na portu `0x82`, veza komandi na `0x2BA9`; trenutno daje `SOUND` i
+  `PLAY`.
 - Tajming od 50 Hz (61440 T-state po frejmu).
 
 Još nije implementirano (ne računati na ovo iz programa):
-- BASIC naredbe `SOUND`/`PLAY` (YM2149 hardver/portovi već rade)
 - 2.0 API za flash-disk skladištenje (`SAVE`/`OLD` na flash) — originalne
   kaseta rutine postoje, a **Load .GTP** u pregledaču ubacuje programe samo
   preko emulatorskog transporta
-- BASIC 2.0 ekstenzija ROM-a (`COLOR`, `PLOT` i dr.)
+- preostale BASIC 2.0 naredbe (`COLOR`, `PLOT`, `LINE`, `CIRCLE`, skladištenje)
 - hi-res/bitmap video režim
 
 ---
@@ -38,7 +40,15 @@ Još nije implementirano (ne računati na ovo iz programa):
 | `0x2800–0x29FF` | video RAM: 512 znakova, po redovima 32×16 |
 | `0x2A00–0x3FFF` | osnovni RAM Galaksije 1 (sistemske promenljive, BASIC program) |
 | `0x4000–0x67FF` | dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na `0x2800–0x67FF` |
+| `0x8000–0x9FFF` | ROM C, 8 KB EPROM ekstenzija Galaksije 2.0 (BASIC 2.0 naredbe) |
 | `0xE000–0xE5FF` | atributi boje, 3 ravni (vidi §4) |
+
+**Port `0x82` (boot overlay latch, na resetu bit 0 = 1):** dok je bit 0
+postavljen, čitanja sa `0x0000–0x0FFF` dolaze iz prva 4 KB ROM C umesto
+ROM A. Cold-start kod ROM C ga čisti pri podizanju, čime se vraćaju
+netaknuti ROM A i ROM B i instalira se veza za `SOUND`/`PLAY`. Programi ne
+treba da diraju port `0x82` osim ako namerno remapiraju donja 4 KB; upis 0
+vraća ROM A. (Čitanje porta `0x82` vraća bit 0.)
 
 Ulazna tačka za BASIC warm start: `PC = 0x0317` (emulator je koristi posle
 učitavanja `.gtp` datoteke).
@@ -190,7 +200,30 @@ Frekvencije: ton `f = takt / (16 × TP)` (TP=0 se tretira kao 1);
 pomeranje šuma `f = takt / (16 × NP)`; envelope ima 32 polukoraka po
 `8 × EP` taktova. Primer: TP=436 → ~440 Hz na 3.072 MHz.
 
-### Test tona iz BASIC-a
+### BASIC 2.0 `SOUND` i `PLAY` (ROM C)
+
+ROM C je već povezan pri podizanju; ove naredbe ne traže `USR(4096)`:
+
+```basic
+SOUND 0,180      : REM izaberi AY R0, upiši 180
+SOUND 1,1        : REM izaberi AY R1, upiši 1 (TP = 436 ~ 440 Hz)
+SOUND 8,15       : REM jačina kanala A = 15
+SOUND 7,254      : REM mikser: samo ton A, šum isključen
+PLAY 1,60,25     : REM kanal B, MIDI 60 (C4), 25 taktova = 0,5 s, pa tišina
+```
+
+- `SOUND reg,data` upisuje `data` u AY registar `reg & 15` (ispod je isto
+  odabir/upis preko portova 0xBE/0xBF).
+- `PLAY channel,note,duration`: `channel` 0=A, 1=B, 2=C; `note` MIDI 31–95
+  (G1–B6, ravnomerna temperacija, A4=440 Hz); `duration` u 50 Hz taktovima
+  (20 ms svaki, 0–32767). Postavlja period tog kanala, jačinu 15 i mikser
+  (samo izabrani ton, bez šuma), čeka sa uključenim prekidima, pa utišava
+  sva tri kanala (`R8–R10 = 0`). `PLAY` blokira BASIC dok ton traje (za
+  efekte koristi kratka trajanja). Neispravni argumenti ispisuju `WHAT?`.
+- Tabela perioda: 65 unosa na `0x8C00`; maske miksera na `0x8D00`; ulazi
+  komandi `0x8400` (`SOUND`) i `0x8800` (`PLAY`).
+
+### Test tona iz BASIC-a preko ROM B `OUT`
 
 ROM B daje naredbu `OUT port,vrednost`. Prvo inicijalizuj ROM B sa
 `A=USR(4096)` (jednom posle svakog reseta), pa na `READY` ukucaj:
@@ -285,16 +318,13 @@ Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
 
 Kada budu gotovi, ovaj priručnik će dobiti tačne registre i adrese pomoćnih
 rutina:
-- **BASIC zvuk**: `SOUND`/`PLAY` naredbe u 2.0 ROM-u (niski nivo YM2149
-  portova je već dostupan; vidi §5).
 - **Skladištenje**: portovi Galaksija 2.0 flash diska i ROM rutine
   (`SAVE`/`OLD`/`DIR`/`ERASE`), uz originalnu podršku za kasetu.
-- **BASIC 2.0 ROM ekstenzija**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`, `SOUND`,
-  naredbe za skladištenje, sa dokumentovanim ulaznim tačkama u dodatnom/banked
-  ROM-u.
+- **Preostale BASIC 2.0 ROM C naredbe**: `COLOR`, `PLOT`, `LINE`, `CIRCLE`
+  i ulazne tačke za skladištenje u ROM C (8 KB na `0x8000–0x9FFF`).
 
-Opseg za atribute boje više nije otvoreno pitanje: ostaje na
-`0xE000–0xE5FF` (vidi §4).
+`SOUND`/`PLAY` su implementirani (vidi §5); opseg za atribute boje je konačan
+na `0xE000–0xE5FF` (vidi §4).
 
 Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
 hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj

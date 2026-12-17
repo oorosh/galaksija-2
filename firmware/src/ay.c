@@ -80,6 +80,10 @@ void ay_write(uint8_t value) {
     if (selected == 13) env_init();
 }
 
+uint8_t ay_get_reg(uint8_t reg) {
+    return regs[reg & 0x0F];
+}
+
 void ay_render(int16_t *out, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         // Tone generators A/B/C: square wave, f = clock / (16 * TP).
