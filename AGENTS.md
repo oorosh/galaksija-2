@@ -93,12 +93,22 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   was a past bug — keep ACKing both `WRITE_MEM` and `WARM_START`.
 
 ## Verification
-- No automated test suite yet. Minimum checks: `fsck.fat -n assets/web.img`,
-  `node --check web/app.js`, rebuild cleanly.
+- `./tests/run.sh` builds the real machine core (`emu.c`/`z80.c`/`ay.c`) on the
+  host with `cc` (no Pico SDK) and runs the R13 regression + conformance suite:
+  boot to READY, `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
+  `Asteroidi.gtp`, colour conformance (port `0x80` + three attribute planes)
+  and sound conformance (Z80 writing YM2149 ports `0x00/0x01` -> non-silent
+  PCM). Run it before every commit that touches `firmware/src/`.
+- The same script writes `conf_colour.gtp` / `conf_sound.gtp` (Z80 conformance
+  programs) into the temp build dir; copy one to the `GALAKSIJA2` drive, load
+  it with **Load .GTP**, then type `A=USR(12288)` (colour) or `A=USR(12544)`
+  (sound) to run it on real hardware.
+- Other checks: `fsck.fat -n assets/web.img`, `node --check web/app.js`,
+  rebuild cleanly.
 - Useful hardware checks: `lsusb | grep 2e8a`, drive mounts `GALAKSIJA2`,
   `/dev/ttyACM0`; reading CDC frames with pyserial should yield `0x82` video
   (512-byte screen row 0 starts `@'READY` after boot).
 - When adding hardware-visible features: update `docs/SPEC.md` and
-  `docs/REQUIREMENTS.md` first, add a Z80 conformance/check path, and keep a
-  Galaksija 1 regression check (boot to READY, BASIC `PRINT 1+1`, load a real
-  `.gtp` and run).
+  `docs/REQUIREMENTS.md` first, add a Z80 conformance program to
+  `tests/host_test.c` (`conf_*` + a check), and keep the Galaksija 1
+  regression checks green.

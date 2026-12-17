@@ -78,6 +78,9 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   conformance program runnable in the emulator and on real hardware. A
   Galaksija 1 regression suite (boot to READY, BASIC commands, `.gtp` load/run)
   is maintained. No feature is complete without a spec update and check.
+  The suite and the conformance programs live in `tests/`
+  (`./tests/run.sh`); the programs are emitted as `.gtp` files so the same
+  code can be run on the board.
 
 ## Dev workflow requirements
 
@@ -93,12 +96,14 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 ## Current compliance gaps (to resolve)
 
 1. **R8 — Sound:** low-level YM2149 ports/chip emulation + host PCM playback
-   implemented; BASIC 2.0 `SOUND`/`PLAY` commands and conformance tone ROM
-   still pending.
+   implemented, with a tone conformance program in `tests/`; BASIC 2.0
+   `SOUND`/`PLAY` commands still pending.
 2. **R9 — Storage:** host injection exists; defined 2.0 flash-disk ports/ROM
    API not yet implemented.
 3. **R11 — BASIC 2.0 ROM:** not implemented yet.
-4. **R13 — Conformance/regression ROMs:** not yet added.
 
-Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative) and R10
-(boot animation is a frontend splash only).
+Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R10
+(boot animation is a frontend splash only) and R13 (host regression suite plus
+Z80 conformance programs for colour and sound in `tests/`). R13 stays a
+standing rule: every new extension adds its own conformance program and keeps
+the suite green.

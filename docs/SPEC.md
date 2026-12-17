@@ -178,5 +178,5 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - [x] Define YM2149 ports/clock and implement emulation (BASIC SOUND/PLAY + conformance tone ROM still pending)
 - [ ] Define flash-disk storage ports/ROM API and implement in emulator
 - [ ] Define ROM C / bank mapping for BASIC 2.0 extensions
-- [ ] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs)
-- [ ] Add 2.0 conformance test ROM (colours, sound, storage, keyboard)
+- [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
+- [x] Add 2.0 conformance test ROM (colours, sound; storage/keyboard conformance ships with those features)

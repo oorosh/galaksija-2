@@ -265,6 +265,23 @@ work and licenses remain their own.
   [galaksija.net](http://galaksija.net/) / RetroSpec archives for keeping the
   original software and documentation available.
 
+## Tests
+
+```bash
+./tests/run.sh
+```
+
+Builds the real machine core (`firmware/src/emu.c`, `z80.c`, `ay.c`) on the
+host with `cc` — no Pico SDK, no board — and runs the R13 suite: boot to
+`@'READY`, BASIC `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
+`Asteroidi.gtp`, colour conformance (port `0x80` + the three attribute planes)
+and sound conformance (Z80 code writing YM2149 ports `0x00/0x01`).
+
+The script also emits the two Z80 conformance programs as `.gtp` files
+(`conf_colour.gtp`, `conf_sound.gtp`). Copy one to the `GALAKSIJA2` drive, load
+it with **Load .GTP**, then type `A=USR(12288)` (colour) or `A=USR(12544)`
+(sound) to run the same test on real hardware.
+
 ## Rebuild
 
 Uses pico-sdk 2.2.0 and arm-none-eabi-gcc (in this session the toolchain is
