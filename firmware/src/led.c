@@ -8,13 +8,14 @@
 #define LED_PIN       16
 #define LED_MAX       3         // 0..255 brightness ceiling for a single pixel (~1%)
 #define STEP_US       20000     // 50 Hz LED update tick
-#define LED_FREQ      800000.f
+#define STEP_MS       (STEP_US / 1000u)
+#define LED_FREQ      800000u
 
 static PIO led_pio = pio1;
 static uint led_sm;
 static led_mode_t mode = LED_WAIT;
 static uint64_t next_us;
-static uint64_t mode_started_us;
+static uint32_t elapsed_ms;
 
 static void put_rgb(uint8_t r, uint8_t g, uint8_t b) {
     // WS2812 wire order is GRB; MSB-first layout from pico-examples.
@@ -28,13 +29,13 @@ void led_init(void) {
     ws2812_program_init(led_pio, led_sm, offset, LED_PIN, LED_FREQ, false);
     mode = LED_WAIT;
     next_us = time_us_64();
-    mode_started_us = next_us;
+    elapsed_ms = 0;
 }
 
 void led_set_mode(led_mode_t m) {
     if (m == mode) return;
     mode = m;
-    mode_started_us = time_us_64();
+    elapsed_ms = 0;
 }
 
 static uint8_t scale(uint8_t channel, uint8_t level) {
@@ -45,8 +46,7 @@ void led_task(void) {
     uint64_t now = time_us_64();
     if (now < next_us) return;
     next_us = now + STEP_US;
-
-    uint64_t elapsed_ms = (now - mode_started_us) / 1000;
+    elapsed_ms += STEP_MS;
 
     switch (mode) {
     case LED_WAIT: {

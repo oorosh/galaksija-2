@@ -134,12 +134,10 @@
     background: #0a0d12;
     filter: brightness(1.06) contrast(1.07) saturate(1.12);
   }
-  /* Soft phosphor bloom from bright pixels. */
+  /* Soft phosphor glow without per-frame backdrop blur readback. */
   .glow {
     position: absolute; inset: 0; pointer-events: none;
-    backdrop-filter: blur(4px) brightness(1.25) saturate(1.2);
-    -webkit-backdrop-filter: blur(4px) brightness(1.25) saturate(1.2);
-    opacity: .20;
+    background: radial-gradient(ellipse at 50% 50%, rgba(255,220,165,.10) 0%, rgba(180,210,255,.04) 65%, transparent 100%);
     mix-blend-mode: screen;
   }
   /* RGB phosphor shadow mask (aperture grille). */
@@ -235,12 +233,6 @@
   button:hover:not(:disabled) { filter: brightness(1.18); }
   button:active:not(:disabled) { transform: translateY(1px); border-bottom-width: 1px; }
   button:disabled { opacity: 0.45; cursor: default; }
-  #connect {
-    width: 100px;
-    background: linear-gradient(#a83227, #7a1f18 70%, #5d1610);
-    border-color: #360b08;
-    color: #fff3e8;
-  }
 
   @media (max-width: 720px) {
     .model-name { display: none; }

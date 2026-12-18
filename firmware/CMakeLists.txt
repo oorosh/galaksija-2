@@ -20,6 +20,7 @@ add_executable(galaksija2
 pico_generate_pio_header(galaksija2 ${CMAKE_CURRENT_LIST_DIR}/pio/ws2812.pio)
 
 target_include_directories(galaksija2 PRIVATE src)
+target_compile_definitions(galaksija2 PRIVATE Z80_NO_STDIO)
 
 target_link_libraries(galaksija2
     pico_stdlib

@@ -103,7 +103,7 @@ until reflashed; the switch on GP0/GP1 is ignored by this firmware.
 The RP2040 enumerates as **two USB devices at once**:
 - a **CDC serial port** (`Galaksija 2.0`, COMx / `/dev/ttyACM0`) for the
   video/keyboard protocol
-- a **read-only USB Mass Storage drive** labelled **`GALAKSIJA2`** (512 KiB
+- a **read-only USB Mass Storage drive** labelled **`GALAKSIJA2`** (320 KiB
   FAT12), exposing the web app itself (`INDEX.HTM`, `APP.JS`, `FONTDATA.JS`,
   `README.TXT`) plus **`SOFTWARE/`** with 57 classic Galaksija `.gtp` programs
   (Arcade / MiscGames / Misc / Plus collections, with long filenames) plus

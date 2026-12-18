@@ -148,12 +148,7 @@ static inline bool carry(int bit_no, uint16_t a, uint16_t b, bool cy) {
 
 // returns the parity of byte: 0 if number of 1 bits in `val` is odd, else 1
 static inline bool parity(uint8_t val) {
-  uint8_t nb_one_bits = 0;
-  for (int i = 0; i < 8; i++) {
-    nb_one_bits += ((val >> i) & 1);
-  }
-
-  return (nb_one_bits & 1) == 0;
+  return (0x9669u >> ((val ^ (val >> 4)) & 0xFu)) & 1u;
 }
 
 static void exec_opcode(z80* const z, uint8_t opcode);
@@ -691,7 +686,9 @@ static inline void process_interrupts(z80* const z) {
       break;
 
     default:
+#ifndef Z80_NO_STDIO
       fprintf(stderr, "unsupported interrupt mode %d\n", z->interrupt_mode);
+#endif
       break;
     }
 
@@ -772,6 +769,7 @@ void z80_step(z80* const z) {
 
 // outputs to stdout a debug trace of the emulator
 void z80_debug_output(z80* const z) {
+#ifndef Z80_NO_STDIO
   printf("PC: %04X, AF: %04X, BC: %04X, DE: %04X, HL: %04X, SP: %04X, "
          "IX: %04X, IY: %04X, I: %02X, R: %02X",
       z->pc, (z->a << 8) | get_f(z), get_bc(z), get_de(z), get_hl(z), z->sp,
@@ -779,6 +777,9 @@ void z80_debug_output(z80* const z) {
 
   printf("\t(%02X %02X %02X %02X), cyc: %lu\n", rb(z, z->pc), rb(z, z->pc + 1),
       rb(z, z->pc + 2), rb(z, z->pc + 3), z->cyc);
+#else
+  (void)z;
+#endif
 }
 
 // function to call when an NMI is to be serviced
@@ -1240,7 +1241,11 @@ void exec_opcode(z80* const z, uint8_t opcode) {
   case 0xDD: exec_opcode_ddfd(z, nextb(z), &z->ix); break;
   case 0xFD: exec_opcode_ddfd(z, nextb(z), &z->iy); break;
 
-  default: fprintf(stderr, "unknown opcode %02X\n", opcode); break;
+  default:
+#ifndef Z80_NO_STDIO
+    fprintf(stderr, "unknown opcode %02X\n", opcode);
+#endif
+    break;
   }
 }
 
@@ -1490,7 +1495,11 @@ void exec_opcode_dcb(z80* const z, uint8_t opcode, uint16_t addr) {
   case 2: result = val & ~(1 << y_); break; // res y, (iz+d)
   case 3: result = val | (1 << y_); break; // set y, (iz+d)
 
-  default: fprintf(stderr, "unknown XYCB opcode: %02X\n", opcode); break;
+  default:
+#ifndef Z80_NO_STDIO
+    fprintf(stderr, "unknown XYCB opcode: %02X\n", opcode);
+#endif
+    break;
   }
 
   // ld r[z], rot[y] (iz+d)
@@ -1766,7 +1775,11 @@ void exec_opcode_ed(z80* const z, uint8_t opcode) {
     z->mem_ptr = get_hl(z) + 1;
   } break; // rld
 
-  default: fprintf(stderr, "unknown ED opcode: %02X\n", opcode); break;
+  default:
+#ifndef Z80_NO_STDIO
+    fprintf(stderr, "unknown ED opcode: %02X\n", opcode);
+#endif
+    break;
   }
 }
 

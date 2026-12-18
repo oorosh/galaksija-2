@@ -390,6 +390,20 @@ static void test_sound(void) {
     int peak = 0;
     for (int i = 0; i < 441; i++) if (buf[i] > peak) peak = buf[i];
     check(peak > 100, "sound: Z80 tone A through ports 0x00/0x01 produces PCM");
+
+    // Verify 17-bit LFSR noise generator produces varying non-zero PCM.
+    ay_reset();
+    ay_select(6); ay_write(1);                // noise period 1
+    ay_select(7); ay_write(0x37);             // enable noise on channel A only
+    ay_select(8); ay_write(15);               // max fixed volume on channel A
+    ay_render(buf, 441);
+    int n_nonzero = 0, n_transitions = 0;
+    for (int i = 0; i < 441; i++) {
+        if (buf[i] > 100) n_nonzero++;
+        if (i > 0 && buf[i] != buf[i - 1]) n_transitions++;
+    }
+    check(n_nonzero > 50 && n_transitions > 20,
+          "sound: YM2149 17-bit LFSR noise produces varying PCM");
 }
 
 static void test_romc(void) {

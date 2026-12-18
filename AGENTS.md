@@ -34,7 +34,7 @@
 - `assets/software/*.gtp`: classic programs included on the USB drive.
 - `firmware/src/webimg.h` is generated from `web/` + `assets/software/` by
   `python3 tools/make_webimg.py`; never hand-edit it. `assets/web.img` is the
-  same 512 KiB FAT12 image (`fsck.fat -n assets/web.img` must pass).
+  same 320 KiB FAT12 image (`fsck.fat -n assets/web.img` must pass).
 
 ## Build (toolchain may be gone after reboot)
 Current toolchain/sdk live in `/tmp/opencode/fm1build` (pico-sdk 2.2.0 +
@@ -105,7 +105,7 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   (1 byte), `0x84 AUDIO` (signed 16-bit LE mono PCM, 22050 Hz, up to 441
   samples/frame). LED state follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
-  (512 KiB FAT12, web app + `SOFTWARE/` 61 GTPs with LFN: 57 classics plus
+  (320 KiB FAT12, web app + `SOFTWARE/` 61 GTPs with LFN: 57 classics plus
   `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`, `FlappyBird2.gtp`;
   also `SOFTWARE 2.0/` with the four 2.0-only programs).
 - Web `Load .GTP` parser supports modern multi-block and legacy single-block

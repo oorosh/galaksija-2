@@ -36,6 +36,8 @@ const uint8_t *gal_attrs(void);                     // 512 primary attribute byt
 const uint8_t *gal_attrs2(void);                    // 512 secondary band bytes
 const uint8_t *gal_attrs3(void);                    // 512 right-half override bytes
 int gal_color_mode(void);                           // port 0x80 latch bits 0-2
+bool gal_video_dirty(void);                         // screen/attrs/mode changed
+void gal_clear_video_dirty(void);
 void gal_color_demo_toggle(void);                   // test pattern helper
 void gal_mem_write(uint16_t addr, uint8_t value);   // loader write (RAM/attrs)
 void gal_warm_start(void);                          // jump to BASIC warm start 0x0317

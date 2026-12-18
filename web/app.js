@@ -10,6 +10,7 @@ const GW = 8, GH = 13, COLS = 32, ROWS = 16;
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
 const img = ctx.createImageData(SCREEN_W, SCREEN_H);
+const img32 = new Uint32Array(img.data.buffer);
 const tvEl = document.querySelector('.tv');
 const resetBtn = document.getElementById('reset');
 const loadBtn = document.getElementById('load');
@@ -46,12 +47,23 @@ function audioClear() {
   audioFrac = 0;
 }
 
+const AUDIO_INV_SCALE = 1 / 32768;
+
 function audioPush(buf, n) {
-  for (let i = 0; i < n; i++) {
-    if (audioWrite - audioRead >= AUDIO_RING_SIZE) break;
-    const v = ((buf[2 * i] | (buf[2 * i + 1] << 8)) << 16) >> 16;
-    audioRing[audioWrite & AUDIO_RING_MASK] = v / 32768;
-    audioWrite++;
+  const space = AUDIO_RING_SIZE - (audioWrite - audioRead);
+  const count = n < space ? n : space;
+  if ((buf.byteOffset & 1) === 0 && count > 0) {
+    const samples = new Int16Array(buf.buffer, buf.byteOffset, count);
+    for (let i = 0; i < count; i++) {
+      audioRing[audioWrite & AUDIO_RING_MASK] = samples[i] * AUDIO_INV_SCALE;
+      audioWrite++;
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const v = ((buf[2 * i] | (buf[2 * i + 1] << 8)) << 16) >> 16;
+      audioRing[audioWrite & AUDIO_RING_MASK] = v * AUDIO_INV_SCALE;
+      audioWrite++;
+    }
   }
   // Bound latency to ~0.4 s; drop down to ~0.12 s if we fall behind.
   if (audioWrite - audioRead > AUDIO_RATE * 0.4) {
@@ -113,8 +125,13 @@ const PALETTE = [
   0x4A, 0x53, 0x62,  0x5B, 0x8C, 0xFF,  0xFF, 0x6B, 0x63,  0xD5, 0x8A, 0xFF,
   0x5F, 0xD9, 0x8A,  0x4F, 0xD8, 0xE5,  0xFF, 0xD1, 0x66,  0xFF, 0xF4, 0xDC,
 ];
-const MONO_FG = [0xF2, 0xC4, 0x6D];
-const MONO_BG = [0x0E, 0x0C, 0x0A];
+const PALETTE32 = new Uint32Array(16);
+for (let i = 0; i < 16; i++) {
+  const o = i * 3;
+  PALETTE32[i] = (0xFF000000 | (PALETTE[o + 2] << 16) | (PALETTE[o + 1] << 8) | PALETTE[o]) >>> 0;
+}
+const MONO_FG32 = (0xFF000000 | (0x6D << 16) | (0xC4 << 8) | 0xF2) >>> 0;
+const MONO_BG32 = (0xFF000000 | (0x0A << 16) | (0x0C << 8) | 0x0E) >>> 0;
 
 function setStatus() {
   // Status readout was removed from the TV UI; kept as a no-op for callers.
@@ -147,54 +164,54 @@ function glyphIndex(c) {
   return c & 0x7F;
 }
 
+const GLYPH_LUT = new Uint8Array(256);
+for (let i = 0; i < 256; i++) GLYPH_LUT[i] = glyphIndex(i);
+
 function render() {
   if (!font) return;
-  const data = img.data;
+  const cm = colorMode;
+  const ce = cm && colorExt;
+  const chf = cm && colorHalf;
   for (let row = 0; row < ROWS; row++) {
+    const rowCell = row * COLS;
+    const rowPy = row * GH * SCREEN_W;
     for (let col = 0; col < COLS; col++) {
-      const ch = screen[row * COLS + col];
-      const gi = glyphIndex(ch);
-      const base = gi * GH;
-      const cell = row * COLS + col;
-      let fg0 = MONO_FG[0], fg1 = MONO_FG[1], fg2 = MONO_FG[2];
-      let fr0 = 0, fr1 = 0, fr2 = 0;
-      let bg0 = MONO_BG[0], bg1 = MONO_BG[1], bg2 = MONO_BG[2];
-      let ftop = 0, fmid = 0, fbot = 0;
-      if (colorMode) {
+      const cell = rowCell + col;
+      const base = GLYPH_LUT[screen[cell]] * GH;
+      let fg = MONO_FG32;
+      let fgMid = MONO_FG32;
+      let fgBot = MONO_FG32;
+      let fr = 0;
+      let bg = MONO_BG32;
+      if (cm) {
         const attr = attrs[cell];
-        const a2 = attrs2[cell];
-        ftop = (attr & 0x0F) * 3;
-        fmid = colorExt ? (a2 & 0x0F) * 3 : ftop;
-        fbot = colorExt ? ((a2 >> 4) & 0x0F) * 3 : ftop;
-        if (colorHalf) {
-          const fr = (attrs3[cell] & 0x0F) * 3;
-          fr0 = PALETTE[fr]; fr1 = PALETTE[fr + 1]; fr2 = PALETTE[fr + 2];
+        fg = PALETTE32[attr & 0x0F];
+        bg = PALETTE32[(attr >> 4) & 0x0F];
+        if (ce) {
+          const a2 = attrs2[cell];
+          fgMid = PALETTE32[a2 & 0x0F];
+          fgBot = PALETTE32[(a2 >> 4) & 0x0F];
         }
-        const bp = ((attr >> 4) & 0x0F) * 3;
-        bg0 = PALETTE[bp]; bg1 = PALETTE[bp + 1]; bg2 = PALETTE[bp + 2];
+        if (chf) fr = PALETTE32[attrs3[cell] & 0x0F];
       }
+      let p = rowPy + col * GW;
       for (let gy = 0; gy < GH; gy++) {
         const bits = font[base + gy];
-        const py = row * GH + gy;
-        if (colorMode) {
-          // 3-band foreground: glyph pixel rows 0-3 top, 4-8 middle, 9-12 bottom.
-          const fp = colorExt ? (gy <= 3 ? ftop : (gy <= 8 ? fmid : fbot)) : ftop;
-          fg0 = PALETTE[fp]; fg1 = PALETTE[fp + 1]; fg2 = PALETTE[fp + 2];
-        }
-        let p = (py * SCREEN_W + col * GW) * 4;
-        for (let gx = 0; gx < GW; gx++) {
-          const on = (bits >> (7 - gx)) & 1;
-          if (on) {
-            if (colorHalf && gx >= 4) {
-              data[p++] = fr0; data[p++] = fr1; data[p++] = fr2;
-            } else {
-              data[p++] = fg0; data[p++] = fg1; data[p++] = fg2;
-            }
-          } else {
-            data[p++] = bg0; data[p++] = bg1; data[p++] = bg2;
+        // 3-band foreground: glyph pixel rows 0-3 top, 4-8 middle, 9-12 bottom.
+        const fgc = ce ? (gy <= 3 ? fg : (gy <= 8 ? fgMid : fgBot)) : fg;
+        if (chf) {
+          for (let gx = 0; gx < 4; gx++) {
+            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fgc : bg;
           }
-          data[p++] = 255;
+          for (let gx = 4; gx < GW; gx++) {
+            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fr : bg;
+          }
+        } else {
+          for (let gx = 0; gx < GW; gx++) {
+            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fgc : bg;
+          }
         }
+        p += SCREEN_W;
       }
     }
   }
@@ -204,22 +221,18 @@ function render() {
 function renderStatic(now) {
   if (now - lastNoiseTime < 33) return;   // ~30 fps analog snow
   lastNoiseTime = now;
-  const data = img.data;
   const roll = (Math.floor(now / 45) % (SCREEN_H + 24)) - 12;
   let s = noiseSeed;
+  let p = 0;
   for (let y = 0; y < SCREEN_H; y++) {
     const band = Math.abs(y - roll) < 7 ? 42 : 0;
     for (let x = 0; x < SCREEN_W; x++) {
       s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-      let v = (s >>> 24);
-      v = (v * 3) >> 2;                   // slightly dim grey snow
+      let v = ((s >>> 24) * 3) >> 2;      // slightly dim grey snow
       v += band + ((s & 31) - 16);
       if (v < 0) v = 0; else if (v > 255) v = 255;
-      const p = (y * SCREEN_W + x) * 4;
-      data[p] = v;
-      data[p + 1] = v;
-      data[p + 2] = Math.min(255, v + 5); // faint cool CRT tint
-      data[p + 3] = 255;
+      const b = v < 250 ? v + 5 : 255;    // faint cool CRT tint
+      img32[p++] = (0xFF000000 | (b << 16) | (v << 8) | v) >>> 0;
     }
   }
   noiseSeed = s || 0x19860562;
@@ -362,7 +375,7 @@ async function readLoop() {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value) for (const b of value) rxByte(b);
+        if (value) rxChunk(value);
       }
     } catch (err) {
       if (connected) setStatus('USB read error: ' + err, 'err');
@@ -376,6 +389,27 @@ async function readLoop() {
 
 let rxState = 0, rxType = 0, rxLen = 0, rxPos = 0, rxSum = 0;
 const rxBuf = new Uint8Array(2049);
+
+function rxChunk(value) {
+  let i = 0;
+  const n = value.length;
+  while (i < n) {
+    if (rxState === 5) {
+      const rem = rxLen - rxPos;
+      const take = (n - i) < rem ? (n - i) : rem;
+      const end = i + take;
+      rxBuf.set(value.subarray(i, end), rxPos);
+      let s = rxSum;
+      for (let j = i; j < end; j++) s += value[j];
+      rxSum = s & 0xFF;
+      rxPos += take;
+      i = end;
+      if (rxPos >= rxLen) rxState = 6;
+    } else {
+      rxByte(value[i++]);
+    }
+  }
+}
 
 function rxByte(b) {
   switch (rxState) {

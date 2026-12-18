@@ -19,7 +19,7 @@ static uint8_t selected;
 static uint32_t tone_phase[3];
 static uint8_t tone_out[3];
 static uint32_t noise_phase;
-static uint16_t lfsr;
+static uint32_t lfsr;
 static uint8_t noise_out;
 static uint32_t env_phase;
 static int8_t env_count;
@@ -85,72 +85,116 @@ uint8_t ay_get_reg(uint8_t reg) {
 }
 
 void ay_render(int16_t *out, uint32_t count) {
+    if (!count) return;
+
+    // Hoist register-derived state out of the sample loop.
+    uint32_t tone_thresh[3];
+    uint8_t tone_off[3];
+    uint8_t noise_off[3];
+    uint8_t use_env[3];
+    int32_t fixed_vol[3];
+    uint8_t mixer = regs[7];
+    uint32_t tph0 = tone_phase[0], tph1 = tone_phase[1], tph2 = tone_phase[2];
+    uint8_t to0 = tone_out[0], to1 = tone_out[1], to2 = tone_out[2];
+
+    for (int ch = 0; ch < 3; ch++) {
+        uint16_t tp = (uint16_t)(regs[ch * 2] | ((regs[ch * 2 + 1] & 0x0F) << 8));
+        if (tp == 0) tp = 1;
+        tone_thresh[ch] = (uint32_t)tp * 8u * AY_FP;
+        tone_off[ch] = (uint8_t)((mixer >> ch) & 1u);
+        noise_off[ch] = (uint8_t)((mixer >> (ch + 3)) & 1u);
+        uint8_t v = regs[8 + ch];
+        if (v & 0x10) {
+            use_env[ch] = 1;
+            fixed_vol[ch] = 0;
+        } else {
+            uint8_t nv = v & 0x0F;
+            use_env[ch] = 0;
+            fixed_vol[ch] = vol_table[nv ? (uint8_t)(nv * 2 + 1) : 0];
+        }
+    }
+
+    uint8_t np = regs[6] & 0x1F;
+    if (np == 0) np = 1;
+    uint32_t noise_thresh = (uint32_t)np * 16u * AY_FP;
+
+    uint16_t ep = (uint16_t)(regs[11] | (regs[12] << 8));
+    if (ep == 0) ep = 1;
+    uint32_t env_thresh = (uint32_t)ep * 8u * AY_FP;
+
+    uint32_t nph = noise_phase;
+    uint32_t lfsr_local = lfsr;
+    uint8_t nout = noise_out;
+    uint32_t eph = env_phase;
+
+    uint8_t any_env = use_env[0] | use_env[1] | use_env[2];
+    int32_t env_vol = vol_table[(env_count ^ env_attack) & 0x1F];
+    uint8_t any_noise = (uint8_t)((!noise_off[0]) | (!noise_off[1]) | (!noise_off[2]));
+    int32_t ch_vol0 = use_env[0] ? env_vol : fixed_vol[0];
+    int32_t ch_vol1 = use_env[1] ? env_vol : fixed_vol[1];
+    int32_t ch_vol2 = use_env[2] ? env_vol : fixed_vol[2];
+
     for (uint32_t i = 0; i < count; i++) {
         // Tone generators A/B/C: square wave, f = clock / (16 * TP).
-        for (int ch = 0; ch < 3; ch++) {
-            uint16_t tp = (uint16_t)(regs[ch * 2] | ((regs[ch * 2 + 1] & 0x0F) << 8));
-            if (tp == 0) tp = 1;
-            uint32_t threshold = (uint32_t)tp * 8u * AY_FP;
-            uint32_t ph = tone_phase[ch] + AY_STEP;
-            if (ph >= threshold) {
-                uint32_t toggles = ph / threshold;
-                ph -= toggles * threshold;
-                if (toggles & 1u) tone_out[ch] ^= 1u;
-            }
-            tone_phase[ch] = ph;
+        tph0 += AY_STEP;
+        while (tph0 >= tone_thresh[0]) {
+            tph0 -= tone_thresh[0];
+            to0 ^= 1u;
+        }
+        tph1 += AY_STEP;
+        while (tph1 >= tone_thresh[1]) {
+            tph1 -= tone_thresh[1];
+            to1 ^= 1u;
+        }
+        tph2 += AY_STEP;
+        while (tph2 >= tone_thresh[2]) {
+            tph2 -= tone_thresh[2];
+            to2 ^= 1u;
         }
 
         // Noise generator LFSR: f = clock / (16 * NP), 17-bit polynomial.
-        {
-            uint8_t np = regs[6] & 0x1F;
-            if (np == 0) np = 1;
-            uint32_t threshold = (uint32_t)np * 16u * AY_FP;
-            uint32_t ph = noise_phase + AY_STEP;
-            if (ph >= threshold) {
-                uint32_t shifts = ph / threshold;
-                ph -= shifts * threshold;
-                for (uint32_t s = 0; s < shifts; s++) {
-                    if (lfsr & 1u) lfsr ^= 0x24000u;
-                    lfsr >>= 1;
-                }
-                noise_out = lfsr & 1u;
+        if (any_noise) {
+            nph += AY_STEP;
+            while (nph >= noise_thresh) {
+                nph -= noise_thresh;
+                if (lfsr_local & 1u) lfsr_local ^= 0x24000u;
+                lfsr_local >>= 1;
+                nout = (uint8_t)(lfsr_local & 1u);
             }
-            noise_phase = ph;
         }
 
         // Envelope generator: 32 half-steps (YM2149), 8*EP clocks per step.
-        {
-            uint16_t ep = (uint16_t)(regs[11] | (regs[12] << 8));
-            if (ep == 0) ep = 1;
-            uint32_t threshold = (uint32_t)ep * 8u * AY_FP;
-            uint32_t ph = env_phase + AY_STEP;
-            if (ph >= threshold) {
-                uint32_t steps = ph / threshold;
-                ph -= steps * threshold;
-                for (uint32_t s = 0; s < steps; s++) env_step();
+        if (any_env && !env_holding) {
+            eph += AY_STEP;
+            bool changed = false;
+            while (eph >= env_thresh) {
+                eph -= env_thresh;
+                env_step();
+                changed = true;
             }
-            env_phase = ph;
+            if (changed) {
+                env_vol = vol_table[(env_count ^ env_attack) & 0x1F];
+                if (use_env[0]) ch_vol0 = env_vol;
+                if (use_env[1]) ch_vol1 = env_vol;
+                if (use_env[2]) ch_vol2 = env_vol;
+            }
         }
 
-        uint8_t mixer = regs[7];
         int32_t sum = 0;
-        for (int ch = 0; ch < 3; ch++) {
-            bool tone_off = (mixer >> ch) & 1u;
-            bool noise_off = (mixer >> (ch + 3)) & 1u;
-            bool tone_bit = tone_out[ch] | tone_off;
-            bool noise_bit = noise_out | noise_off;
-            bool gate = tone_bit && noise_bit;
-
-            uint8_t v = regs[8 + ch];
-            uint8_t vi;
-            if (v & 0x10) {
-                vi = (uint8_t)((env_count ^ env_attack) & 0x1F);
-            } else {
-                uint8_t nv = v & 0x0F;
-                vi = nv ? (uint8_t)(nv * 2 + 1) : 0;
-            }
-            if (gate) sum += vol_table[vi];
-        }
+        if ((to0 | tone_off[0]) && (nout | noise_off[0])) sum += ch_vol0;
+        if ((to1 | tone_off[1]) && (nout | noise_off[1])) sum += ch_vol1;
+        if ((to2 | tone_off[2]) && (nout | noise_off[2])) sum += ch_vol2;
         out[i] = (int16_t)(sum * 42);   // 3 * 255 * 42 = 32130 max
     }
+
+    tone_phase[0] = tph0;
+    tone_phase[1] = tph1;
+    tone_phase[2] = tph2;
+    tone_out[0] = to0;
+    tone_out[1] = to1;
+    tone_out[2] = to2;
+    noise_phase = nph;
+    lfsr = lfsr_local;
+    noise_out = nout;
+    env_phase = eph;
 }

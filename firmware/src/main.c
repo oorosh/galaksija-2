@@ -5,6 +5,7 @@
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "hardware/clocks.h"
+#include "hardware/sync.h"
 #include "tusb.h"
 
 #include "emu.h"
@@ -32,7 +33,6 @@
 #define FRAME_US      20000
 
 static uint8_t video_mailbox[VIDEO_SIZE];
-static uint8_t video_ref[VIDEO_SIZE];
 static volatile bool video_sending;
 static volatile bool video_force;
 static volatile bool reset_requested;
@@ -46,15 +46,17 @@ static volatile bool ack_pending;
 static volatile uint64_t loading_until_us;
 
 static int16_t audio_ring[AUDIO_RING_SIZE];
-static int16_t audio_frame[AUDIO_FRAME_SAMPLES];
-static uint8_t audio_tx_buf[AUDIO_FRAME_SAMPLES * 2];
 static volatile uint32_t audio_head;   // written by core1 (producer)
 static volatile uint32_t audio_tail;   // written by core0 (consumer)
 
-static void audio_push(const int16_t *samples, uint32_t n) {
+static void audio_render_to_ring(uint32_t n) {
     uint32_t h = audio_head, t = audio_tail;
     if (h - t > AUDIO_RING_SIZE - n) return;   // drop frame if host is too slow
-    for (uint32_t i = 0; i < n; i++) audio_ring[(h + i) & AUDIO_RING_MASK] = samples[i];
+    uint32_t idx = h & AUDIO_RING_MASK;
+    uint32_t first = AUDIO_RING_SIZE - idx;
+    if (first > n) first = n;
+    ay_render(&audio_ring[idx], first);
+    if (n > first) ay_render(&audio_ring[0], n - first);
     __dmb();
     audio_head = h + n;
 }
@@ -91,8 +93,7 @@ static void key_event(uint8_t code, bool down) {
     }
 }
 
-static void key_service(void) {
-    uint64_t now = time_us_64();
+static void key_service(uint64_t now) {
     for (int i = 0; i < GAL_KEY_COUNT; i++) {
         if (key_release_at[i] && now >= key_release_at[i]) {
             gal_keys[i] = 0;
@@ -107,6 +108,11 @@ static void build_video(uint8_t *out) {
     memcpy(out + SCREEN_SIZE * 2, gal_attrs2(), SCREEN_SIZE);
     memcpy(out + SCREEN_SIZE * 3, gal_attrs3(), SCREEN_SIZE);
     out[SCREEN_SIZE * 4] = (uint8_t)(gal_color_mode() & 7);
+}
+
+static inline bool core1_cmd_pending(void) {
+    return reset_requested || color_demo_requested || mem_write_pending ||
+           warm_start_requested || video_force;
 }
 
 static void core1_main(void) {
@@ -125,6 +131,7 @@ static void core1_main(void) {
             gal_color_demo_toggle();
         }
         if (mem_write_pending) {
+            __dmb();
             for (uint8_t i = 0; i < mem_write_len; i++) {
                 gal_mem_write((uint16_t)(mem_write_addr + i), mem_write_data[i]);
             }
@@ -143,40 +150,48 @@ static void core1_main(void) {
             ref_valid = false;
         }
 
-        gal_run_frame();
-        ay_render(audio_frame, AUDIO_FRAME_SAMPLES);
-        audio_push(audio_frame, AUDIO_FRAME_SAMPLES);
-        if (!video_sending) {
-            build_video(video_mailbox);
-            if (!ref_valid || memcmp(video_ref, video_mailbox, VIDEO_SIZE) != 0) {
-                memcpy(video_ref, video_mailbox, VIDEO_SIZE);
+        uint64_t now = time_us_64();
+        if ((int64_t)(now - next_us) >= 0) {
+            gal_run_frame();
+            audio_render_to_ring(AUDIO_FRAME_SAMPLES);
+            if (!video_sending && (!ref_valid || gal_video_dirty())) {
+                gal_clear_video_dirty();
+                build_video(video_mailbox);
                 ref_valid = true;
                 __dmb();
                 video_sending = true;
             }
-        }
 
-        next_us += FRAME_US;
-        uint64_t now = time_us_64();
-        if (next_us > now) {
-            sleep_us(next_us - now);
-        } else if (now - next_us > 200000) {
-            next_us = now;   // emulator fell behind; resync pacing
+            next_us += FRAME_US;
+            now = time_us_64();
+            if (now - next_us > 200000) {
+                next_us = now;   // emulator fell behind; resync pacing
+            }
+        } else if (!core1_cmd_pending()) {
+            best_effort_wfe_or_timeout(from_us_since_boot(next_us));
         }
     }
 }
 
 // --- USB CDC protocol (A5 5A | type | len_lo len_hi | payload | checksum) ---
 
-static void send_frame(uint8_t type, const uint8_t *data, uint16_t len) {
+static void send_frame2(uint8_t type, const uint8_t *d1, uint16_t l1,
+                        const uint8_t *d2, uint16_t l2) {
+    uint16_t len = (uint16_t)(l1 + l2);
     uint8_t hdr[5] = { PROTO_SYNC0, PROTO_SYNC1, type, (uint8_t)len, (uint8_t)(len >> 8) };
     uint8_t sum = 0;
     for (int i = 2; i < 5; i++) sum += hdr[i];
-    for (uint16_t i = 0; i < len; i++) sum += data[i];
+    for (uint16_t i = 0; i < l1; i++) sum += d1[i];
+    for (uint16_t i = 0; i < l2; i++) sum += d2[i];
     tud_cdc_write(hdr, 5);
-    if (len) tud_cdc_write(data, len);
+    if (l1) tud_cdc_write(d1, l1);
+    if (l2) tud_cdc_write(d2, l2);
     tud_cdc_write(&sum, 1);
     tud_cdc_write_flush();
+}
+
+static void send_frame(uint8_t type, const uint8_t *data, uint16_t len) {
+    send_frame2(type, data, len, NULL, 0);
 }
 
 static void handle_frame(uint8_t type, const uint8_t *payload, uint16_t len) {
@@ -184,17 +199,26 @@ static void handle_frame(uint8_t type, const uint8_t *payload, uint16_t len) {
         key_event(payload[0], payload[1] != 0);
     } else if (type == CMD_RESET && len == 0) {
         reset_requested = true;
+        __dmb();
+        __sev();
         keys_clear();
     } else if (type == CMD_COLOR_DEMO && len == 0) {
         color_demo_requested = true;
+        __dmb();
+        __sev();
     } else if (type == CMD_WRITE_MEM && len >= 2 && len <= sizeof(mem_write_data) + 2) {
         mem_write_addr = (uint16_t)(payload[0] | ((uint16_t)payload[1] << 8));
         mem_write_len = (uint8_t)(len - 2);
         memcpy(mem_write_data, payload + 2, mem_write_len);
+        __dmb();
         mem_write_pending = true;
+        __dmb();
+        __sev();
         loading_until_us = time_us_64() + 500000;
     } else if (type == CMD_WARM_START && len == 0) {
         warm_start_requested = true;
+        __dmb();
+        __sev();
         loading_until_us = time_us_64() + 500000;
     }
 }
@@ -243,6 +267,8 @@ int main(void) {
         bool connected = tud_cdc_connected();
         if (connected && !was_connected) {
             video_force = true;
+            __dmb();
+            __sev();
             audio_tail = audio_head;   // drop stale audio before the link starts
         }
         was_connected = connected;
@@ -275,7 +301,7 @@ int main(void) {
             audio_tail = audio_head;
         }
 
-        key_service();
+        key_service(now_us);
 
         if (ack_pending) {
             __dmb();
@@ -302,12 +328,15 @@ int main(void) {
                 uint32_t n = avail > AUDIO_FRAME_SAMPLES ? AUDIO_FRAME_SAMPLES : avail;
                 uint32_t bytes = n * 2u;
                 if (tud_cdc_write_available() >= bytes + 6u) {
-                    for (uint32_t i = 0; i < n; i++) {
-                        int16_t s = audio_ring[(audio_tail + i) & AUDIO_RING_MASK];
-                        audio_tx_buf[2 * i] = (uint8_t)((uint16_t)s & 0xFF);
-                        audio_tx_buf[2 * i + 1] = (uint8_t)((uint16_t)s >> 8);
-                    }
-                    send_frame(RSP_AUDIO, audio_tx_buf, (uint16_t)bytes);
+                    uint32_t idx = audio_tail & AUDIO_RING_MASK;
+                    uint32_t first = AUDIO_RING_SIZE - idx;
+                    if (first > n) first = n;
+                    uint32_t second = n - first;
+                    send_frame2(RSP_AUDIO,
+                                (const uint8_t *)&audio_ring[idx], (uint16_t)(first * 2u),
+                                second ? (const uint8_t *)&audio_ring[0] : NULL,
+                                (uint16_t)(second * 2u));
+                    __dmb();
                     audio_tail += n;
                 }
             }

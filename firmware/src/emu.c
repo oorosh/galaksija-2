@@ -26,6 +26,7 @@ static uint8_t attrs3[GAL_ATTR_COUNT];    // 0xE400..0xE5FF (right-half fg)
 static uint8_t color_mode;                // port 0x80 latch bits 0-2
 static uint8_t romc_overlay;              // port 0x82 bit 0: ROM C at 0x0000
 static bool color_demo_active;
+static bool video_dirty;
 static z80 cpu;
 static uint32_t target_cycles;
 
@@ -59,13 +60,21 @@ static uint8_t gal_read(void *user, uint16_t addr) {
 static void gal_write(void *user, uint16_t addr, uint8_t value) {
     (void)user;
     if (addr >= 0x2800 && addr < 0x6800) {
-        ram[addr - 0x2800] = value;
+        uint16_t off = (uint16_t)(addr - 0x2800);
+        if (off < 512 && ram[off] != value) video_dirty = true;
+        ram[off] = value;
     } else if (addr >= ATTR_BASE && addr < ATTR_BASE + GAL_ATTR_COUNT) {
-        attrs[addr - ATTR_BASE] = value;
+        uint16_t off = (uint16_t)(addr - ATTR_BASE);
+        if (attrs[off] != value) video_dirty = true;
+        attrs[off] = value;
     } else if (addr >= ATTR2_BASE && addr < ATTR2_BASE + GAL_ATTR_COUNT) {
-        attrs2[addr - ATTR2_BASE] = value;
+        uint16_t off = (uint16_t)(addr - ATTR2_BASE);
+        if (attrs2[off] != value) video_dirty = true;
+        attrs2[off] = value;
     } else if (addr >= ATTR3_BASE && addr < ATTR3_BASE + GAL_ATTR_COUNT) {
-        attrs3[addr - ATTR3_BASE] = value;
+        uint16_t off = (uint16_t)(addr - ATTR3_BASE);
+        if (attrs3[off] != value) video_dirty = true;
+        attrs3[off] = value;
     }
 }
 
@@ -80,7 +89,9 @@ static uint8_t gal_port_in(z80 *z, uint8_t port) {
 static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
     (void)z;
     if (port == IO_CTRL_PORT) {
-        color_mode = value & 7;
+        uint8_t next = value & 7;
+        if (next != color_mode) video_dirty = true;
+        color_mode = next;
     } else if (port == ROMC_CTRL_PORT) {
         romc_overlay = value & 1;
     } else if (port == 0x00 || port == 0xBE) {
@@ -103,6 +114,7 @@ void gal_reset(void) {
     color_mode = 1;
     romc_overlay = 1;   // boot: ROM C first 4 KB responds at 0x0000
     color_demo_active = false;
+    video_dirty = true;
     ay_reset();
 
     z80_init(&cpu);
@@ -140,6 +152,14 @@ int gal_color_mode(void) {
     return color_mode;
 }
 
+bool gal_video_dirty(void) {
+    return video_dirty;
+}
+
+void gal_clear_video_dirty(void) {
+    video_dirty = false;
+}
+
 void gal_mem_write(uint16_t addr, uint8_t value) {
     gal_write(NULL, addr, value);
 }
@@ -167,4 +187,5 @@ void gal_color_demo_toggle(void) {
         memset(attrs2, 0xFF, sizeof(attrs2));
         memset(attrs3, 0x0F, sizeof(attrs3));
     }
+    video_dirty = true;
 }
