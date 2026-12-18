@@ -105,9 +105,9 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   (1 byte), `0x84 AUDIO` (signed 16-bit LE mono PCM, 22050 Hz, up to 441
   samples/frame). LED state follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
-  (512 KiB FAT12, web app + `SOFTWARE/` 60 GTPs with LFN: 57 classics plus
-  `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`; also `SOFTWARE 2.0/`
-  with the three 2.0-only programs).
+  (512 KiB FAT12, web app + `SOFTWARE/` 61 GTPs with LFN: 57 classics plus
+  `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`, `FlappyBird2.gtp`;
+  also `SOFTWARE 2.0/` with the four 2.0-only programs).
 - Web `Load .GTP` parser supports modern multi-block and legacy single-block
   formats; checksum-only blocks allowed (dummy byte optional). Warm-start ACK
   was a past bug — keep ACKing both `WRITE_MEM` and `WARM_START`.
@@ -116,7 +116,8 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - `./tests/run.sh` builds the real machine core (`emu.c`/`z80.c`/`ay.c`) on the
   host with `cc` (no Pico SDK) and runs the R13 regression + conformance suite:
   boot to READY, `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
-  `Asteroidi.gtp`, colour conformance (port `0x80` + three attribute planes),
+  `Asteroidi.gtp`, load/run/play/exit `FlappyBird2.gtp`, colour conformance
+  (port `0x80` + three attribute planes),
   sound conformance (Z80 writing YM2149 ports `0x00/0x01` -> non-silent
   PCM), ROM C mapping/overlay (port `0x82`), graphics keyword/handler
   conformance, and BASIC `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`

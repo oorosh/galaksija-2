@@ -18,15 +18,19 @@ How to use:
    (see PROGRAMMING.HTML).
 4. Use LOAD .GTP to load tape programs. The SOFTWARE folder on this drive
    contains 57 classic Galaksija .gtp programs plus AYTEST.GTP,
-   JumpingJack2.gtp and TetrisPlus2.gtp. The SOFTWARE 2.0 folder contains the
-   Galaksija 2.0-only programs (AYTEST.GTP, JumpingJack2.gtp, TetrisPlus2.gtp).
+   JumpingJack2.gtp, TetrisPlus2.gtp and FlappyBird2.gtp. The SOFTWARE 2.0
+   folder contains the Galaksija 2.0-only programs (AYTEST.GTP,
+   FlappyBird2.gtp, JumpingJack2.gtp, TetrisPlus2.gtp).
    Pick one, wait for "Loaded ...", then type RUN and press Enter. AYTEST.GTP
    plays a three-note YM2149 tone, JumpingJack2.gtp is Jumping Jack with row
    colours, a yellow-head / red-body / blue-pants player and YM2149 music/SFX,
-   and TetrisPlus2.gtp is Tetris Plus with solid colour pieces (one fixed
+   TetrisPlus2.gtp is Tetris Plus with solid colour pieces (one fixed
    colour per piece), Korobeiniki (Tetris theme) YM2149 music, and
-   move/rotate/drop/lock/line/game-over sound effects (sound requires a
-   click/keypress in the page first so WebAudio can start).
+   move/rotate/drop/lock/line/game-over sound effects, and FlappyBird2.gtp is
+   an original Flappy Bird with a colourful block-graphics playfield and
+   YM2149 flap/score/crash effects (sound requires a click/keypress in the
+   page first so WebAudio can start; SPACE or Up flutters, SPACE retries,
+   BRK exits to BASIC).
    Credits and sources for the classic games and projects are in README.md
    and section 8 of PROGRAMMING.HTML. Special thanks to Voja Antonić, the
    legend behind Galaksija.

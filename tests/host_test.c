@@ -321,6 +321,49 @@ static void test_classic(void) {
     if (!up) dump_screen();
 }
 
+static void test_flappy(void) {
+    boot();
+    check(load_gtp("assets/software/FlappyBird2.gtp"),
+          "flappy: FlappyBird2.gtp parses and loads");
+    gal_warm_start();
+    frames(20);
+    type_text("RUN\n");
+    frames(30);
+    check(screen_has("FLAPPY BIRD"), "flappy: title screen prints FLAPPY BIRD");
+    if (!screen_has("FLAPPY BIRD")) { dump_screen(); return; }
+
+    press(31, 0);                             // Space starts the game
+    frames(10);
+    int started = !screen_has("FLAPPY BIRD") && gal_color_mode() == 3 &&
+                  gal_screen()[15 * 32] == 0x83 && gal_attrs()[15 * 32] == 0x64;
+    check(started, "flappy: game starts, colour mode and ground drawn");
+    if (!started) dump_screen();
+
+    frames(80);                               // no flaps -> hits the ground
+    check(screen_has("GAME OVER"), "flappy: bird crash shows GAME OVER");
+    if (!screen_has("GAME OVER")) dump_screen();
+
+    press(31, 0);                             // Space retries
+    frames(10);
+    check(!screen_has("GAME OVER") && screen_has("0"),
+          "flappy: Space retries and score HUD returns");
+    if (screen_has("GAME OVER")) dump_screen();
+
+    gal_keys[31] = 1;                         // fresh press -> flap SFX
+    gal_run_frame();
+    gal_keys[31] = 0;
+    int sfx_on = ay_get_reg(7) == 0xFE && ay_get_reg(8) > 0;
+    check(sfx_on, "flappy: flap triggers YM2149 tone A SFX");
+    if (!sfx_on) printf("  R7=%02X R8=%u\n", ay_get_reg(7), ay_get_reg(8));
+
+    press(49, 0);                             // BRK exits to BASIC
+    frames(20);
+    check(screen_has("READY") && gal_attrs()[0] == 0x0F &&
+          gal_color_mode() == 1 && ay_get_reg(8) == 0,
+          "flappy: BRK exits, restores attributes and mutes AY");
+    if (!screen_has("READY")) dump_screen();
+}
+
 static void test_colour(void) {
     boot();
     load_code(CONF_COLOUR_ADDR, conf_colour, sizeof(conf_colour));
@@ -473,6 +516,7 @@ int main(int argc, char **argv) {
     test_basic();
     test_loader();
     test_classic();
+    test_flappy();
     test_colour();
     test_sound();
     test_romc();

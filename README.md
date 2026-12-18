@@ -107,10 +107,10 @@ The RP2040 enumerates as **two USB devices at once**:
   FAT12), exposing the web app itself (`INDEX.HTM`, `APP.JS`, `FONTDATA.JS`,
   `README.TXT`) plus **`SOFTWARE/`** with 57 classic Galaksija `.gtp` programs
   (Arcade / MiscGames / Misc / Plus collections, with long filenames) plus
-  `AYTEST.GTP` (YM2149 test tone), `JumpingJack2.gtp` and `TetrisPlus2.gtp`
-  (colour + YM2149 remakes), and a separate **`SOFTWARE 2.0/`** folder
-  with the 2.0-only programs (`AYTEST.GTP`, `JumpingJack2.gtp`,
-  `TetrisPlus2.gtp`).
+  `AYTEST.GTP` (YM2149 test tone), `JumpingJack2.gtp`, `TetrisPlus2.gtp`
+  (colour + YM2149 remakes) and `FlappyBird2.gtp` (original 2.0 arcade game),
+  and a separate **`SOFTWARE 2.0/`** folder with the 2.0-only programs
+  (`AYTEST.GTP`, `FlappyBird2.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`).
 
 So no local server or Python is needed:
 1. Plug in the RP2040-Zero.
@@ -140,9 +140,11 @@ the RP2040's own USB drive (57 classic programs included, e.g.
 `TetrisPlus.gtp`, `PacManPlus.gtp`, `ManicMiner.gtp`, `GalaktickiRat.gtp`,
 `JumpingJack.gtp`, `InspektorSpiridon.gtp`, `SuperSah.gtp`, ... plus
 `AYTEST.GTP`, **`JumpingJack2.gtp`** (row colours, tricolour Jack, 3-channel
-music + SFX) and **`TetrisPlus2.gtp`** (Tetris Plus with solid fixed colour
+music + SFX), **`TetrisPlus2.gtp`** (Tetris Plus with solid fixed colour
 per piece, Korobeiniki/Tetris-theme 3-channel music, and
-move/rotate/drop/lock/line/game-over sound effects)).
+move/rotate/drop/lock/line/game-over sound effects) and
+**`FlappyBird2.gtp`** (original 2.0 Flappy Bird: block-graphics
+colour playfield, SPACE/Up flap, AY2149 SFX)).
 The browser parses the GTP blocks (name block + load/start address + data),
 streams the bytes to the RP2040 via `CMD_WRITE_MEM` (128-byte chunks with
 ACKs), injects them into emulated RAM, then sends `CMD_WARM_START` (jumps to
@@ -237,7 +239,8 @@ work and licenses remain their own.
   Obradivić, 1988) with Galaksija 2.0 colour/sound additions;
   `JumpingJack2.gtp` is a modified version of **Jumping Jack** from the archive
   with Galaksija 2.0 colour/sound additions. `AYTEST.GTP` was written for this
-  project as a YM2149 test tone.
+  project as a YM2149 test tone. `FlappyBird2.gtp` is an original Galaksija
+  2.0 game written for this project (source/build: `tools/make_flappy.py`).
 
 ### Projects and libraries used / referenced
 

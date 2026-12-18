@@ -315,12 +315,19 @@ CIRCLE 32,24,10            : REM circle outline in the middle
 ### Loading `.gtp`
 - In the browser TV: **Load .GTP**, choose a file from
   `GALAKSIJA2/SOFTWARE/` (57 classic programs + `AYTEST.GTP` sound test +
-  `JumpingJack2.gtp` / `TetrisPlus2.gtp` colour+sound remakes included) or
-  `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only `AYTEST.GTP`, `JumpingJack2.gtp`
-  and `TetrisPlus2.gtp`), or your own `.gtp`.
+  `JumpingJack2.gtp` / `TetrisPlus2.gtp` colour+sound remakes +
+  `FlappyBird2.gtp` included) or `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only
+  `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp` and `FlappyBird2.gtp`),
+  or your own `.gtp`.
 - `JumpingJack2.gtp` is the original Jumping Jack rebuilt for Galaksija 2.0:
   row-coloured playfield, a tricolour player sprite and 3-channel YM2149
   music + SFX. `AYTEST.GTP` is a short YM2149 test tone.
+- `FlappyBird2.gtp` is an original Galaksija 2.0 game built from scratch
+  (source/build: `tools/make_flappy.py`): 64x48 block-graphics playfield with
+  blue sky, mint pipes, ochre ground and a yellow/coral bird (3-band colour
+  attributes keep bird and pipe colours separate in shared cells); SPACE or Up
+  flaps, SPACE retries, BRK exits and restores attributes/AY; YM2149 channel A
+  SFX for flap, score and crash; title screen, score HUD and GAME OVER screen.
 - `TetrisPlus2.gtp` is the original 1988 Tetris Plus (by Dragoljub Obradivić)
   rebuilt for Galaksija 2.0: coloured playfield/UI (port `0x80` 3-band mode +
   attribute planes) with one fixed solid colour per tetromino (I cyan,
@@ -387,7 +394,8 @@ Z80 conformance test.
   screen (for example `TetrisPlus.gtp` is “PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
   21.7.1988). `TetrisPlus2.gtp` and `JumpingJack2.gtp` are modified versions
   of those original programs with Galaksija 2.0 colour/sound additions;
-  `AYTEST.GTP` was written for this project.
+  `AYTEST.GTP` and `FlappyBird2.gtp` were written for this project
+  (`tools/make_flappy.py` builds FlappyBird2.gtp with SkoolKit).
 - **Third-party projects/libraries:**
   - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator core
   - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) and
