@@ -215,6 +215,17 @@
     gap: 7px;
     flex-wrap: wrap;
   }
+  .status {
+    flex: 1 1 100%;
+    min-height: 1.1em;
+    text-align: center;
+    font-size: 10px;
+    letter-spacing: .04em;
+    color: #3d2f1e;
+    overflow-wrap: anywhere;
+  }
+  .status.ok { color: #1e4d20; }
+  .status.err { color: #8b1414; font-weight: 700; }
   button {
     background: linear-gradient(#3b3833, #201e1b 65%, #151412);
     color: #e8e2d6;
@@ -263,6 +274,7 @@
           <button id="manual" title="Otvori programerski priručnik za Galaksiju 2.0">Priručnik</button>
           <input id="file" type="file" accept=".gtp,.GTP" style="display:none">
         </div>
+        <div id="status" class="status" role="status" aria-live="polite"></div>
       </div>
     </div>
   </main>

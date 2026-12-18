@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hardware smoke test for Galaksija 2.0 over USB CDC (stdlib only)."""
-import os, sys, time, select, termios, tty, fcntl, struct
+import os, sys, time, select, termios, tty, fcntl, struct, subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = sys.argv[1] if len(sys.argv) > 1 else '/dev/ttyACM0'
@@ -29,6 +29,8 @@ class Link:
         self.reset_parser()
         self.screen = bytearray(512)
         self.attrs = bytearray(512)
+        self.attrs2 = bytearray(512)
+        self.attrs3 = bytearray(512)
         self.flags = 0
         self.video_frames = 0
         self.audio_frames = 0
@@ -82,6 +84,8 @@ class Link:
         if t == RSP_VIDEO and len(p) == 2049:
             self.screen[:] = p[:512]
             self.attrs[:] = p[512:1024]
+            self.attrs2[:] = p[1024:1536]
+            self.attrs3[:] = p[1536:2048]
             self.flags = p[2048]
             self.video_frames += 1
         elif t == RSP_AUDIO and (len(p) & 1) == 0:
@@ -217,6 +221,15 @@ def load_gtp(link, path):
     link.wait_ack()
     return time.monotonic() - t0, chunks, total
 
+def ensure_conf_gtps():
+    out = os.path.join(os.environ.get('TMPDIR') or '/tmp', 'galaksija2-tests')
+    names = ['conf_colour.gtp', 'conf_sound.gtp', 'conf_romc.gtp',
+             'conf_gfx.gtp', 'conf_disk.gtp']
+    if not all(os.path.exists(os.path.join(out, n)) for n in names):
+        print('emitting conformance .gtp files via tests/run.sh')
+        subprocess.run([os.path.join(ROOT, 'tests/run.sh')], cwd=ROOT, check=True)
+    return out
+
 def main():
     print('opening', PORT)
     link = Link(PORT)
@@ -287,6 +300,49 @@ def main():
     check(link.has_text('READY') and link.flags == 0x01 and link.attrs[0] == 0x0F,
           'flappy: BRK exits to READY, attrs/mode restored',
           'flags=0x%02x attr0=0x%02x' % (link.flags, link.attrs[0]))
+
+    # 7. ROM/Z80 conformance programs on real hardware
+    conf = ensure_conf_gtps()
+
+    def run_conf(fname, usr):
+        link.send(CMD_RESET, b'')
+        link.pump(0.5)
+        load_gtp(link, os.path.join(conf, fname))
+        link.pump(0.15)
+        type_text(link, 'A=USR(%d)\n' % usr)
+        link.pump(0.35)
+
+    run_conf('conf_colour.gtp', 12288)
+    check(link.flags == 7 and link.attrs[0] == 0x2F and
+          link.attrs2[0] == 0x9A and link.attrs3[0] == 0x0E,
+          'conf colour: port 0x80 + 3 attribute planes',
+          'flags=%02x a0=%02x/%02x/%02x' %
+          (link.flags, link.attrs[0], link.attrs2[0], link.attrs3[0]))
+
+    link.send(CMD_RESET, b'')
+    link.pump(0.5)
+    load_gtp(link, os.path.join(conf, 'conf_sound.gtp'))
+    link.pump(0.15)
+    link.audio_max = 0
+    type_text(link, 'A=USR(12544)\n')
+    link.pump(0.35)
+    check(link.audio_max > 500, 'conf sound: YM2149 tone A produces PCM',
+          'peak=%d' % link.audio_max)
+
+    for fname, usr, label in (
+        ('conf_romc.gtp', 12800, 'romc overlay'),
+        ('conf_gfx.gtp', 13056, 'romc graphics'),
+        ('conf_disk.gtp', 13312, 'flash disk'),
+    ):
+        run_conf(fname, usr)
+        check(link.flags == 7, 'conf %s: pass (port 0x80=7)' % label,
+              'flags=%02x' % link.flags)
+        if link.flags != 7:
+            link.dump()
+
+    link.send(CMD_RESET, b'')
+    link.pump(0.5)
+    check(link.has_text('READY'), 'reset returns to READY after conformance')
 
     print('RESULT:', 'PASS' if all(results) else 'FAIL',
           '(%d checks, bad_frames=%d)' % (len(results), link.bad_frames))

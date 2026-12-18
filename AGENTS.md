@@ -137,8 +137,9 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - End-to-end hardware smoke test (stdlib Python, no pyserial; close the web
   app first so it doesn't hold `/dev/ttyACM0`): `python3 tools/hw_smoke.py
   [/dev/ttyACM0]` checks boot video/READY, 50 Hz audio pacing, silent AY,
-  BASIC typing, 1024-byte `.GTP` load timing, and FlappyBird2
-  title/start/colour/SFX/crash/retry/BRK. Run after flashing `firmware/`.
+  BASIC typing, 1024-byte `.GTP` load timing, FlappyBird2
+  title/start/colour/SFX/crash/retry/BRK, and the emitted colour/sound/ROM-C/
+  graphics/disk conformance `.gtp` programs. Run after flashing `firmware/`.
 - When adding hardware-visible features: update `docs/SPEC.md` and
   `docs/REQUIREMENTS.md` first, add a Z80 conformance program to
   `tests/host_test.c` (`conf_*` + a check), and keep the Galaksija 1

@@ -16,6 +16,7 @@ const resetBtn = document.getElementById('reset');
 const loadBtn = document.getElementById('load');
 const manualBtn = document.getElementById('manual');
 const fileEl = document.getElementById('file');
+const statusEl = document.getElementById('status');
 
 let font = null;
 const screen = new Uint8Array(512);
@@ -133,6 +134,12 @@ for (let i = 0; i < 16; i++) {
 const MONO_FG32 = (0xFF000000 | (0x6D << 16) | (0xC4 << 8) | 0xF2) >>> 0;
 const MONO_BG32 = (0xFF000000 | (0x0A << 16) | (0x0C << 8) | 0x0E) >>> 0;
 
+function setStatus(msg, kind) {
+  if (!statusEl) return;
+  statusEl.textContent = msg || '';
+  statusEl.className = 'status' + (kind ? ' ' + kind : '');
+}
+
 function base64ToBytes(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -149,7 +156,10 @@ function loadFont() {
   return fetch('font8.bin').then(r => r.arrayBuffer()).then(buf => {
     font = new Uint8Array(buf);
     dirty = true;
-  }).catch(err => console.error('Could not load font8.bin:', err));
+  }).catch(err => {
+    console.error('Could not load font8.bin:', err);
+    setStatus('Could not load font8.bin: ' + err.message, 'err');
+  });
 }
 
 function glyphIndex(c) {
@@ -291,6 +301,7 @@ function sendFrame(type, payload) {
   const bytes = makeFrame(type, payload);
   writeChain = writeChain.then(() => writer.write(bytes)).catch(err => {
     console.error('USB write failed:', err);
+    setStatus('USB write failed: ' + err.message, 'err');
   });
 }
 
@@ -409,7 +420,10 @@ async function readLoop() {
         if (value) rxChunk(value);
       }
     } catch (err) {
-      if (connected) console.error('USB read error:', err);
+      if (connected) {
+        console.error('USB read error:', err);
+        setStatus('USB read error: ' + err.message, 'err');
+      }
     } finally {
       try { reader.releaseLock(); } catch (_) {}
       reader = null;
@@ -473,14 +487,14 @@ function rxByte(b) {
         colorMode = (flags & 1) !== 0;
         colorExt = (flags & 2) !== 0;
         colorHalf = (flags & 4) !== 0;
-        videoStarted = true;
+        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
         dirty = true;
       } else if (b === rxSum && rxType === RSP_SCREEN && rxLen === 512) {
         screen.set(rxScreen);
         colorMode = false;
         colorExt = false;
         colorHalf = false;
-        videoStarted = true;
+        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
         dirty = true;
       } else if (b === rxSum && rxType === RSP_ACK && rxLen === 1) {
         if (ackResolve) { const fn = ackResolve; ackResolve = null; fn(); }
@@ -504,7 +518,7 @@ function isGalaksijaPort(p) {
   } catch (_) { return false; }
 }
 
-async function openPort(p) {
+async function openPort(p, isAuto) {
   if (connecting || connected || !p) return;
   connecting = true;
   try {
@@ -527,6 +541,10 @@ async function openPort(p) {
     writer = null;
     connected = false;
     document.body.classList.remove('connected');
+    if (!isAuto) {
+      console.error('Could not connect:', err);
+      setStatus('Could not connect: ' + err.message, 'err');
+    }
   } finally {
     connecting = false;
   }
@@ -534,7 +552,7 @@ async function openPort(p) {
 
 async function connect() {
   if (!('serial' in navigator)) {
-    console.error('Web Serial not supported — use Chrome, Edge or Chromium.');
+    setStatus('Web Serial not supported — use Chrome, Edge or Chromium.', 'err');
     return;
   }
   if (requesting || connecting) return;
@@ -542,11 +560,12 @@ async function connect() {
   try {
     const p = await navigator.serial.requestPort();
     requesting = false;
-    await openPort(p);
+    await openPort(p, false);
   } catch (err) {
     requesting = false;
     port = null; writer = null; connected = false;
     console.error('Could not connect:', err);
+    setStatus('Could not connect: ' + err.message, 'err');
   }
 }
 
@@ -557,7 +576,7 @@ async function autoConnect() {
     if (!ports.length) return;
     // Match Galaksija VID/PID, or accept the only granted port as fallback.
     const p = ports.find(isGalaksijaPort) || (ports.length === 1 ? ports[0] : null);
-    if (p) await openPort(p);
+    if (p) await openPort(p, true);
   } catch (_) { /* needs a first user click / permission */ }
 }
 
@@ -575,6 +594,7 @@ async function disconnect() {
   colorExt = false;
   colorHalf = false;
   audioClear();
+  setStatus('Disconnected — click the TV to connect.');
 }
 
 tvEl.addEventListener('click', () => {
@@ -637,6 +657,8 @@ function parseGtpBytes(bytes) {
 
 async function loadGtp(bytes, filename) {
   const parsed = parseGtpBytes(bytes);
+  const label = parsed.name || filename;
+  setStatus(`Loading ${label} ...`);
   let total = 0;
   for (const w of parsed.writes) {
     for (let off = 0; off < w.data.length; off += 1024) {
@@ -651,7 +673,7 @@ async function loadGtp(bytes, filename) {
     }
   }
   await sendFrameAck(CMD_WARM_START, new Uint8Array(0));
-  console.log(`Loaded ${parsed.name || filename} (${total} bytes) — type RUN and press Enter.`);
+  setStatus(`Loaded ${label} (${total} bytes) — type RUN and press Enter.`, 'ok');
 }
 
 loadBtn.addEventListener('click', (e) => {
@@ -675,6 +697,7 @@ fileEl.addEventListener('change', async () => {
     await loadGtp(bytes, file.name);
   } catch (err) {
     console.error('Load failed:', err.message);
+    setStatus('Load failed: ' + err.message, 'err');
   }
 });
 
@@ -683,7 +706,7 @@ navigator.serial?.addEventListener('disconnect', () => {
 });
 
 navigator.serial?.addEventListener('connect', (e) => {
-  if (!connected && isGalaksijaPort(e.target)) openPort(e.target);
+  if (!connected && isGalaksijaPort(e.target)) openPort(e.target, true);
 });
 
 loadFont();
