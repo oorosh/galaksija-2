@@ -45,11 +45,37 @@ static const uint8_t cyc_ddfd[256] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 15, 4, 4, 4, 4,
 // get bit "n" of number "val"
 #define GET_BIT(n, val) (((val) >> (n)) & 1)
 
+// Z80 F register bit masks (must match the struct bitfield order in z80.h).
+#define F_CF 0x01u
+#define F_NF 0x02u
+#define F_PF 0x04u
+#define F_XF 0x08u
+#define F_HF 0x10u
+#define F_YF 0x20u
+#define F_ZF 0x40u
+#define F_SF 0x80u
+// S, Z (if zero), X (bit 3) and Y (bit 5) flags derived from a result byte.
+#define F_SZXY(result) \
+  ((uint8_t)(((result) & (F_SF | F_YF | F_XF)) | ((result) == 0 ? F_ZF : 0)))
+
 static inline uint8_t rb(z80* const z, uint16_t addr) {
+  const uint8_t *const *pages = z->read_pages;
+  if (pages) {
+    const uint8_t *page = pages[addr >> 8];
+    if (page) return page[addr & 0xFFu];
+  }
   return z->read_byte(z->userdata, addr);
 }
 
 static inline void wb(z80* const z, uint16_t addr, uint8_t val) {
+  uint8_t *const *pages = z->write_pages;
+  if (pages) {
+    uint8_t *page = pages[addr >> 8];
+    if (page) {
+      page[addr & 0xFFu] = val;
+      return;
+    }
+  }
   z->write_byte(z->userdata, addr, val);
 }
 
@@ -110,40 +136,16 @@ static inline void set_hl(z80* const z, uint16_t val) {
 }
 
 static inline uint8_t get_f(z80* const z) {
-  uint8_t val = 0;
-  val |= z->cf << 0;
-  val |= z->nf << 1;
-  val |= z->pf << 2;
-  val |= z->xf << 3;
-  val |= z->hf << 4;
-  val |= z->yf << 5;
-  val |= z->zf << 6;
-  val |= z->sf << 7;
-  return val;
+  return z->f;
 }
 
 static inline void set_f(z80* const z, uint8_t val) {
-  z->cf = (val >> 0) & 1;
-  z->nf = (val >> 1) & 1;
-  z->pf = (val >> 2) & 1;
-  z->xf = (val >> 3) & 1;
-  z->hf = (val >> 4) & 1;
-  z->yf = (val >> 5) & 1;
-  z->zf = (val >> 6) & 1;
-  z->sf = (val >> 7) & 1;
+  z->f = val;
 }
 
 // increments R, keeping the highest byte intact
 static inline void inc_r(z80* const z) {
   z->r = (z->r & 0x80) | ((z->r + 1) & 0x7f);
-}
-
-// returns if there was a carry between bit "bit_no" and "bit_no - 1" when
-// executing "a + b + cy"
-static inline bool carry(int bit_no, uint16_t a, uint16_t b, bool cy) {
-  int32_t result = a + b + cy;
-  int32_t carry = result ^ a ^ b;
-  return carry & (1 << bit_no);
 }
 
 // returns the parity of byte: 0 if number of 1 bits in `val` is odd, else 1
@@ -220,25 +222,30 @@ static inline void cond_jr(z80* const z, bool condition) {
 
 // ADD Byte: adds two bytes together
 static inline uint8_t addb(z80* const z, uint8_t a, uint8_t b, bool cy) {
-  const uint8_t result = a + b + cy;
-  z->sf = result >> 7;
-  z->zf = result == 0;
-  z->hf = carry(4, a, b, cy);
-  z->pf = carry(7, a, b, cy) != carry(8, a, b, cy);
-  z->cf = carry(8, a, b, cy);
-  z->nf = 0;
-  z->xf = GET_BIT(3, result);
-  z->yf = GET_BIT(5, result);
+  const uint16_t wide = (uint16_t)a + b + cy;
+  const uint8_t result = (uint8_t)wide;
+  // Bit 4 of a^b^result is the half-carry; overflow is bit 7 of
+  // (a^result)&(b^result).
+  const uint8_t x = a ^ b ^ result;
+  uint8_t f = F_SZXY(result);
+  f |= x & F_HF;
+  f |= (uint8_t)(((a ^ result) & (b ^ result)) >> 5) & F_PF;
+  f |= (uint8_t)(wide >> 8) & F_CF;
+  z->f = f;
   return result;
 }
 
 // SUBstract Byte: substracts two bytes (with optional carry)
 static inline uint8_t subb(z80* const z, uint8_t a, uint8_t b, bool cy) {
-  uint8_t val = addb(z, a, ~b, !cy);
-  z->cf = !z->cf;
-  z->hf = !z->hf;
-  z->nf = 1;
-  return val;
+  const uint16_t wide = (uint16_t)a - b - cy;
+  const uint8_t result = (uint8_t)wide;
+  const uint8_t x = a ^ b ^ result;
+  uint8_t f = F_SZXY(result) | F_NF;
+  f |= x & F_HF;
+  f |= (uint8_t)(((a ^ b) & (a ^ result)) >> 5) & F_PF;
+  f |= (uint8_t)(wide >> 8) & F_CF;
+  z->f = f;
+  return result;
 }
 
 // ADD Word: adds two words together
@@ -265,26 +272,18 @@ static inline uint16_t subw(z80* const z, uint16_t a, uint16_t b, bool cy) {
 
 // adds a word to HL
 static inline void addhl(z80* const z, uint16_t val) {
-  bool sf = z->sf;
-  bool zf = z->zf;
-  bool pf = z->pf;
+  const uint8_t keep = z->f & (F_SF | F_ZF | F_PF);
   uint16_t result = addw(z, get_hl(z), val, 0);
   set_hl(z, result);
-  z->sf = sf;
-  z->zf = zf;
-  z->pf = pf;
+  z->f = (uint8_t)((z->f & ~(F_SF | F_ZF | F_PF)) | keep);
 }
 
 // adds a word to IX or IY
 static inline void addiz(z80* const z, uint16_t* reg, uint16_t val) {
-  bool sf = z->sf;
-  bool zf = z->zf;
-  bool pf = z->pf;
+  const uint8_t keep = z->f & (F_SF | F_ZF | F_PF);
   uint16_t result = addw(z, *reg, val, 0);
   *reg = result;
-  z->sf = sf;
-  z->zf = zf;
-  z->pf = pf;
+  z->f = (uint8_t)((z->f & ~(F_SF | F_ZF | F_PF)) | keep);
 }
 
 // adds a word (+ carry) to HL
@@ -305,17 +304,21 @@ static inline void sbchl(z80* const z, uint16_t val) {
 
 // increments a byte value
 static inline uint8_t inc(z80* const z, uint8_t a) {
-  bool cf = z->cf;
-  uint8_t result = addb(z, a, 1, 0);
-  z->cf = cf;
+  const uint8_t result = (uint8_t)(a + 1);
+  uint8_t f = (uint8_t)((z->f & F_CF) | F_SZXY(result));
+  if ((a & 0x0F) == 0x0F) f |= F_HF;
+  if (result == 0x80) f |= F_PF;
+  z->f = f;
   return result;
 }
 
 // decrements a byte value
 static inline uint8_t dec(z80* const z, uint8_t a) {
-  bool cf = z->cf;
-  uint8_t result = subb(z, a, 1, 0);
-  z->cf = cf;
+  const uint8_t result = (uint8_t)(a - 1);
+  uint8_t f = (uint8_t)((z->f & F_CF) | F_SZXY(result) | F_NF);
+  if ((a & 0x0F) == 0) f |= F_HF;
+  if (result == 0x7F) f |= F_PF;
+  z->f = f;
   return result;
 }
 
@@ -325,14 +328,7 @@ static inline uint8_t dec(z80* const z, uint8_t a) {
 // result in register A
 static inline void land(z80* const z, uint8_t val) {
   const uint8_t result = z->a & val;
-  z->sf = result >> 7;
-  z->zf = result == 0;
-  z->hf = 1;
-  z->pf = parity(result);
-  z->nf = 0;
-  z->cf = 0;
-  z->xf = GET_BIT(3, result);
-  z->yf = GET_BIT(5, result);
+  z->f = (uint8_t)(F_SZXY(result) | F_HF | (parity(result) ? F_PF : 0));
   z->a = result;
 }
 
@@ -340,14 +336,7 @@ static inline void land(z80* const z, uint8_t val) {
 // result in register A
 static inline void lxor(z80* const z, const uint8_t val) {
   const uint8_t result = z->a ^ val;
-  z->sf = result >> 7;
-  z->zf = result == 0;
-  z->hf = 0;
-  z->pf = parity(result);
-  z->nf = 0;
-  z->cf = 0;
-  z->xf = GET_BIT(3, result);
-  z->yf = GET_BIT(5, result);
+  z->f = (uint8_t)(F_SZXY(result) | (parity(result) ? F_PF : 0));
   z->a = result;
 }
 
@@ -355,14 +344,7 @@ static inline void lxor(z80* const z, const uint8_t val) {
 // result in register A
 static inline void lor(z80* const z, const uint8_t val) {
   const uint8_t result = z->a | val;
-  z->sf = result >> 7;
-  z->zf = result == 0;
-  z->hf = 0;
-  z->pf = parity(result);
-  z->nf = 0;
-  z->cf = 0;
-  z->xf = GET_BIT(3, result);
-  z->yf = GET_BIT(5, result);
+  z->f = (uint8_t)(F_SZXY(result) | (parity(result) ? F_PF : 0));
   z->a = result;
 }
 
@@ -373,23 +355,19 @@ static inline void cp(z80* const z, const uint8_t val) {
   // the only difference between cp and sub is that
   // the xf/yf are taken from the value to be substracted,
   // not the result
-  z->yf = GET_BIT(5, val);
-  z->xf = GET_BIT(3, val);
+  z->f = (uint8_t)((z->f & ~(F_XF | F_YF)) | (val & (F_YF | F_XF)));
 }
 
 // 0xCB opcodes
+static inline void cb_set_flags(z80* const z, uint8_t val, bool cf) {
+  z->f = (uint8_t)(F_SZXY(val) | (cf ? F_CF : 0) | (parity(val) ? F_PF : 0));
+}
+
 // rotate left with carry
 static inline uint8_t cb_rlc(z80* const z, uint8_t val) {
   const bool old = val >> 7;
   val = (val << 1) | old;
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->pf = parity(val);
-  z->nf = 0;
-  z->hf = 0;
-  z->cf = old;
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
@@ -397,114 +375,68 @@ static inline uint8_t cb_rlc(z80* const z, uint8_t val) {
 static inline uint8_t cb_rrc(z80* const z, uint8_t val) {
   const bool old = val & 1;
   val = (val >> 1) | (old << 7);
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->cf = old;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // rotate left (simple)
 static inline uint8_t cb_rl(z80* const z, uint8_t val) {
   const bool cf = z->cf;
-  z->cf = val >> 7;
+  const bool old = val >> 7;
   val = (val << 1) | cf;
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // rotate right (simple)
 static inline uint8_t cb_rr(z80* const z, uint8_t val) {
   const bool c = z->cf;
-  z->cf = val & 1;
+  const bool old = val & 1;
   val = (val >> 1) | (c << 7);
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // shift left preserving sign
 static inline uint8_t cb_sla(z80* const z, uint8_t val) {
-  z->cf = val >> 7;
+  const bool old = val >> 7;
   val <<= 1;
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // SLL (exactly like SLA, but sets the first bit to 1)
 static inline uint8_t cb_sll(z80* const z, uint8_t val) {
-  z->cf = val >> 7;
+  const bool old = val >> 7;
   val <<= 1;
   val |= 1;
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // shift right preserving sign
 static inline uint8_t cb_sra(z80* const z, uint8_t val) {
-  z->cf = val & 1;
+  const bool old = val & 1;
   val = (val >> 1) | (val & 0x80); // 0b10000000
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // shift register right
 static inline uint8_t cb_srl(z80* const z, uint8_t val) {
-  z->cf = val & 1;
+  const bool old = val & 1;
   val >>= 1;
-  z->sf = val >> 7;
-  z->zf = val == 0;
-  z->nf = 0;
-  z->hf = 0;
-  z->pf = parity(val);
-  z->xf = GET_BIT(3, val);
-  z->yf = GET_BIT(5, val);
+  cb_set_flags(z, val, old);
   return val;
 }
 
 // tests bit "n" from a byte
 static inline uint8_t cb_bit(z80* const z, uint8_t val, uint8_t n) {
   const uint8_t result = val & (1 << n);
-  z->sf = result >> 7;
-  z->zf = result == 0;
-  z->yf = GET_BIT(5, val);
-  z->hf = 1;
-  z->xf = GET_BIT(3, val);
-  z->pf = z->zf;
-  z->nf = 0;
+  uint8_t f = (uint8_t)((z->f & F_CF) | (result & F_SF) | F_HF |
+                        (val & (F_YF | F_XF)));
+  if (result == 0) f |= F_ZF | F_PF;
+  z->f = f;
   return result;
 }
 
@@ -705,6 +637,8 @@ void z80_init(z80* const z) {
   z->port_in = NULL;
   z->port_out = NULL;
   z->userdata = NULL;
+  z->read_pages = NULL;
+  z->write_pages = NULL;
 
   z->cyc = 0;
 
@@ -736,14 +670,7 @@ void z80_init(z80* const z) {
   z->i = 0;
   z->r = 0;
 
-  z->sf = 1;
-  z->zf = 1;
-  z->yf = 1;
-  z->hf = 1;
-  z->xf = 1;
-  z->pf = 1;
-  z->nf = 1;
-  z->cf = 1;
+  z->f = 0xFF;
 
   z->iff_delay = 0;
   z->interrupt_mode = 0;
@@ -755,16 +682,20 @@ void z80_init(z80* const z) {
   z->int_data = 0;
 }
 
+static inline void step_one(z80* const z) {
+  const uint8_t opcode = z->halted ? 0x00 : nextb(z);
+  exec_opcode(z, opcode);
+  process_interrupts(z);
+}
+
 // executes the next instruction in memory + handles interrupts
 void z80_step(z80* const z) {
-  if (z->halted) {
-    exec_opcode(z, 0x00);
-  } else {
-    const uint8_t opcode = nextb(z);
-    exec_opcode(z, opcode);
-  }
+  step_one(z);
+}
 
-  process_interrupts(z);
+// runs instructions until cyc reaches/passes target_cycles (signed wrap)
+void z80_run_until(z80* const z, uint32_t target_cycles) {
+  while ((int32_t)((uint32_t)z->cyc - target_cycles) < 0) step_one(z);
 }
 
 // outputs to stdout a debug trace of the emulator

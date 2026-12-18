@@ -146,7 +146,7 @@ move/rotate/drop/lock/line/game-over sound effects) and
 **`FlappyBird2.gtp`** (original 2.0 Flappy Bird: block-graphics
 colour playfield, SPACE/Up flap, AY2149 SFX)).
 The browser parses the GTP blocks (name block + load/start address + data),
-streams the bytes to the RP2040 via `CMD_WRITE_MEM` (128-byte chunks with
+streams the bytes to the RP2040 via `CMD_WRITE_MEM` (1024-byte chunks with
 ACKs), injects them into emulated RAM, then sends `CMD_WARM_START` (jumps to
 BASIC warm start `0x0317`). After loading, the screen returns to `READY`;
 type **`RUN`** and press **Enter** (most games are BASIC programs with
@@ -185,7 +185,7 @@ firmware/
   src/usb_descriptors.c
   src/tusb_config.h
   src/msc_disk.c        read-only USB drive callbacks
-  src/webimg.h          128 KiB FAT12 image (generated)
+  src/webimg.h          320 KiB FAT12 image (generated)
 web/
   index.html            EI Niš "Spektra Kolor" TV UI
   app.js                Web Serial protocol, key mapping, renderer
@@ -195,6 +195,7 @@ web/
 tools/
   make_webimg.py        builds assets/web.img + firmware/src/webimg.h
   make_romc.py          builds assets/rom_c.bin + firmware/src/romc.h (ROM C)
+  hw_smoke.py           end-to-end hardware smoke test over USB CDC
 assets/
   rom_a.bin, rom_b.bin, rom_c.bin, font8.bin, web.img
 galaksija2.uf2          built firmware

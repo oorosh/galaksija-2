@@ -41,51 +41,71 @@ static bool video_dirty;
 static z80 cpu;
 static uint32_t target_cycles;
 
+// Read decode table: one pointer per 256-byte page (NULL = unpopulated, reads
+// 0xFF). Keyboard 0x2000-0x27FF is handled separately because keys change
+// asynchronously from the USB core. Overlay pages 0x00-0x0F are remapped when
+// port 0x82 changes.
+static const uint8_t *read_pages[256];
+static uint8_t *write_pages[256];
+static uint8_t ff_page[256];
+static uint8_t dummy_page[256];
+static uint8_t *const attr_planes[3] = { attrs, attrs2, attrs3 };
+
+static void map_rom_overlay(void) {
+    const uint8_t *src = romc_overlay ? GAL_ROM_C : GAL_ROM_A;
+    for (unsigned i = 0; i < 16; i++) read_pages[i] = src + i * 256u;
+}
+
+static void init_pages(void) {
+    for (unsigned i = 0; i < 256; i++) {
+        ff_page[i] = 0xFF;
+        read_pages[i] = ff_page;
+        write_pages[i] = dummy_page;
+    }
+    // Keyboard page 0x20 is handled by gal_read callback (read_pages NULL).
+    read_pages[0x20] = NULL;
+    for (unsigned i = 0; i < 16; i++) read_pages[0x10 + i] = GAL_ROM_B + i * 256u;
+    // RAM 0x2800-0x67FF: screen pages 0x28-0x29 go through gal_write for
+    // dirty tracking; the rest can be written directly.
+    for (unsigned i = 0; i < 64; i++) {
+        read_pages[0x28 + i] = ram + i * 256u;
+        write_pages[0x28 + i] = (i >= 2) ? (ram + i * 256u) : NULL;
+    }
+    // Attribute planes 0xE000-0xE5FF also need dirty tracking (write NULL).
+    for (unsigned i = 0; i < 2; i++) {
+        read_pages[0xE0 + i] = attrs + i * 256u;
+        read_pages[0xE2 + i] = attrs2 + i * 256u;
+        read_pages[0xE4 + i] = attrs3 + i * 256u;
+        write_pages[0xE0 + i] = NULL;
+        write_pages[0xE2 + i] = NULL;
+        write_pages[0xE4 + i] = NULL;
+    }
+    for (unsigned i = 0; i < 32; i++) read_pages[0x80 + i] = GAL_ROM_C + i * 256u;
+    map_rom_overlay();
+}
+
 static uint8_t gal_read(void *user, uint16_t addr) {
     (void)user;
-    if (addr < 0x1000) {
-        // Boot overlay: ROM C first 4 KB replaces ROM A while port 0x82 bit 0 = 1.
-        if (romc_overlay) return GAL_ROM_C[addr];
-        return GAL_ROM_A[addr];
+    if ((unsigned)(addr - 0x2000u) < 0x800u) {
+        unsigned k = (unsigned)(addr - 0x2000u);
+        return (k < GAL_KEY_COUNT && gal_keys[k]) ? 0xFE : 0xFF;
     }
-    if (addr < 0x2000) return GAL_ROM_B[addr - 0x1000];
-    if (addr < 0x2800) {
-        int k = (int)addr - 0x2000;
-        if (k >= 0 && k < GAL_KEY_COUNT) return gal_keys[k] ? 0xFE : 0xFF;
-        return 0xFF;
-    }
-    if (addr < 0x6800) return ram[addr - 0x2800];
-    if (addr >= 0x8000 && addr < 0xA000) return GAL_ROM_C[addr - 0x8000];
-    if (addr >= ATTR_BASE && addr < ATTR_BASE + GAL_ATTR_COUNT) {
-        return attrs[addr - ATTR_BASE];
-    }
-    if (addr >= ATTR2_BASE && addr < ATTR2_BASE + GAL_ATTR_COUNT) {
-        return attrs2[addr - ATTR2_BASE];
-    }
-    if (addr >= ATTR3_BASE && addr < ATTR3_BASE + GAL_ATTR_COUNT) {
-        return attrs3[addr - ATTR3_BASE];
-    }
-    return 0xFF;
+    const uint8_t *page = read_pages[addr >> 8];
+    return page ? page[addr & 0xFFu] : 0xFF;
 }
 
 static void gal_write(void *user, uint16_t addr, uint8_t value) {
     (void)user;
-    if (addr >= 0x2800 && addr < 0x6800) {
-        uint16_t off = (uint16_t)(addr - 0x2800);
-        if (off < 512 && ram[off] != value) video_dirty = true;
+    if ((unsigned)(addr - 0x2800u) < 0x4000u) {
+        uint16_t off = (uint16_t)(addr - 0x2800u);
+        if (off < 512u && ram[off] != value) video_dirty = true;
         ram[off] = value;
-    } else if (addr >= ATTR_BASE && addr < ATTR_BASE + GAL_ATTR_COUNT) {
+    } else if ((unsigned)(addr - ATTR_BASE) < GAL_ATTR_COUNT * 3u) {
         uint16_t off = (uint16_t)(addr - ATTR_BASE);
-        if (attrs[off] != value) video_dirty = true;
-        attrs[off] = value;
-    } else if (addr >= ATTR2_BASE && addr < ATTR2_BASE + GAL_ATTR_COUNT) {
-        uint16_t off = (uint16_t)(addr - ATTR2_BASE);
-        if (attrs2[off] != value) video_dirty = true;
-        attrs2[off] = value;
-    } else if (addr >= ATTR3_BASE && addr < ATTR3_BASE + GAL_ATTR_COUNT) {
-        uint16_t off = (uint16_t)(addr - ATTR3_BASE);
-        if (attrs3[off] != value) video_dirty = true;
-        attrs3[off] = value;
+        uint8_t *plane = attr_planes[off >> 9];
+        uint16_t idx = off & (GAL_ATTR_COUNT - 1u);
+        if (plane[idx] != value) video_dirty = true;
+        plane[idx] = value;
     }
 }
 
@@ -121,7 +141,11 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
         if (next != color_mode) video_dirty = true;
         color_mode = next;
     } else if (port == ROMC_CTRL_PORT) {
-        romc_overlay = value & 1;
+        uint8_t next = value & 1;
+        if (next != romc_overlay) {
+            romc_overlay = next;
+            map_rom_overlay();
+        }
     } else if (port == DISK_DATA_PORT) {
         if (disk_sec >= GAL_DISK_SECTORS) {
             disk_err = 1;
@@ -174,6 +198,7 @@ void gal_reset(void) {
     // Galaksija 1 software never touches attrs/port 0x80, so it runs unchanged.
     color_mode = 1;
     romc_overlay = 1;   // boot: ROM C first 4 KB responds at 0x0000
+    init_pages();
     if (!disk_inited) {
         memset(disk, 0xFF, sizeof(disk));
         disk_inited = true;
@@ -191,6 +216,8 @@ void gal_reset(void) {
     cpu.write_byte = gal_write;
     cpu.port_in = gal_port_in;
     cpu.port_out = gal_port_out;
+    cpu.read_pages = read_pages;
+    cpu.write_pages = write_pages;
     target_cycles = 0;
 }
 
@@ -198,7 +225,7 @@ void gal_run_frame(void) {
     target_cycles += FRAME_CYCLES;
     z80_gen_int(&cpu, 0xFF);
     // Signed difference handles the 32-bit cycle counter wrapping (~23 min).
-    while ((int32_t)((uint32_t)cpu.cyc - target_cycles) < 0) z80_step(&cpu);
+    z80_run_until(&cpu, target_cycles);
 }
 
 const uint8_t *gal_screen(void) {

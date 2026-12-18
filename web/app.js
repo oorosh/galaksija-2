@@ -172,9 +172,10 @@ function render() {
   const cm = colorMode;
   const ce = cm && colorExt;
   const chf = cm && colorHalf;
+  const out = img32;
   for (let row = 0; row < ROWS; row++) {
     const rowCell = row * COLS;
-    const rowPy = row * GH * SCREEN_W;
+    let p = row * GH * SCREEN_W;
     for (let col = 0; col < COLS; col++) {
       const cell = rowCell + col;
       const base = GLYPH_LUT[screen[cell]] * GH;
@@ -194,48 +195,77 @@ function render() {
         }
         if (chf) fr = PALETTE32[attrs3[cell] & 0x0F];
       }
-      let p = rowPy + col * GW;
+      let q = p;
       for (let gy = 0; gy < GH; gy++) {
         const bits = font[base + gy];
         // 3-band foreground: glyph pixel rows 0-3 top, 4-8 middle, 9-12 bottom.
         const fgc = ce ? (gy <= 3 ? fg : (gy <= 8 ? fgMid : fgBot)) : fg;
         if (chf) {
-          for (let gx = 0; gx < 4; gx++) {
-            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fgc : bg;
-          }
-          for (let gx = 4; gx < GW; gx++) {
-            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fr : bg;
-          }
+          out[q] = (bits & 0x80) ? fgc : bg;
+          out[q + 1] = (bits & 0x40) ? fgc : bg;
+          out[q + 2] = (bits & 0x20) ? fgc : bg;
+          out[q + 3] = (bits & 0x10) ? fgc : bg;
+          out[q + 4] = (bits & 0x08) ? fr : bg;
+          out[q + 5] = (bits & 0x04) ? fr : bg;
+          out[q + 6] = (bits & 0x02) ? fr : bg;
+          out[q + 7] = (bits & 0x01) ? fr : bg;
         } else {
-          for (let gx = 0; gx < GW; gx++) {
-            img32[p + gx] = ((bits >> (7 - gx)) & 1) ? fgc : bg;
-          }
+          out[q] = (bits & 0x80) ? fgc : bg;
+          out[q + 1] = (bits & 0x40) ? fgc : bg;
+          out[q + 2] = (bits & 0x20) ? fgc : bg;
+          out[q + 3] = (bits & 0x10) ? fgc : bg;
+          out[q + 4] = (bits & 0x08) ? fgc : bg;
+          out[q + 5] = (bits & 0x04) ? fgc : bg;
+          out[q + 6] = (bits & 0x02) ? fgc : bg;
+          out[q + 7] = (bits & 0x01) ? fgc : bg;
         }
-        p += SCREEN_W;
+        q += SCREEN_W;
       }
+      p += GW;
     }
   }
   ctx.putImageData(img, 0, 0);
 }
 
+// Pre-rendered snow tile (normal + rolling-bar-brightened), scrolled with
+// native row copies instead of regenerating 53k pixels every update.
+let snowRows = null, snowBrightRows = null, snowScroll = 0;
+function initSnow() {
+  const normal = new Uint32Array(SCREEN_W * SCREEN_H);
+  const bright = new Uint32Array(SCREEN_W * SCREEN_H);
+  let s = noiseSeed;
+  for (let i = 0; i < normal.length; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const raw = (((s >>> 24) * 3) >> 2) + ((s & 31) - 16);   // slightly dim grey snow
+    let v = raw < 0 ? 0 : (raw > 255 ? 255 : raw);
+    const b = v < 250 ? v + 5 : 255;    // faint cool CRT tint
+    normal[i] = (0xFF000000 | (b << 16) | (v << 8) | v) >>> 0;
+    let vb = raw + 42;
+    if (vb < 0) vb = 0; else if (vb > 255) vb = 255;
+    const bb = vb < 250 ? vb + 5 : 255;
+    bright[i] = (0xFF000000 | (bb << 16) | (vb << 8) | vb) >>> 0;
+  }
+  noiseSeed = s || 0x19860562;
+  snowRows = new Array(SCREEN_H);
+  snowBrightRows = new Array(SCREEN_H);
+  for (let y = 0; y < SCREEN_H; y++) {
+    const o = y * SCREEN_W;
+    snowRows[y] = normal.subarray(o, o + SCREEN_W);
+    snowBrightRows[y] = bright.subarray(o, o + SCREEN_W);
+  }
+}
+
 function renderStatic(now) {
   if (now - lastNoiseTime < 33) return;   // ~30 fps analog snow
   lastNoiseTime = now;
+  if (!snowRows) initSnow();
   const roll = (Math.floor(now / 45) % (SCREEN_H + 24)) - 12;
-  let s = noiseSeed;
-  let p = 0;
+  snowScroll = (snowScroll + 37 + (Math.floor(now / 33) & 7) * 13) % SCREEN_H;
   for (let y = 0; y < SCREEN_H; y++) {
-    const band = Math.abs(y - roll) < 7 ? 42 : 0;
-    for (let x = 0; x < SCREEN_W; x++) {
-      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-      let v = ((s >>> 24) * 3) >> 2;      // slightly dim grey snow
-      v += band + ((s & 31) - 16);
-      if (v < 0) v = 0; else if (v > 255) v = 255;
-      const b = v < 250 ? v + 5 : 255;    // faint cool CRT tint
-      img32[p++] = (0xFF000000 | (b << 16) | (v << 8) | v) >>> 0;
-    }
+    const src = (y + snowScroll) % SCREEN_H;
+    const row = (y > roll - 7 && y < roll + 7) ? snowBrightRows[src] : snowRows[src];
+    img32.set(row, y * SCREEN_W);
   }
-  noiseSeed = s || 0x19860562;
   ctx.putImageData(img, 0, 0);
 }
 
@@ -293,6 +323,20 @@ function sendFrameAck(type, payload) {
   return p;
 }
 
+const SPECIAL_KEY = {
+  Enter: 48, Escape: 49, Delete: 51, Insert: 50,
+  F1: 52, Pause: 52,
+  ArrowUp: 27, ArrowDown: 28, ArrowLeft: 29, ArrowRight: 30,
+  Backspace: 29, ' ': 31,
+};
+const SERBIAN_KEY = { 'č': 24, 'ć': 3, 'ž': 26, 'š': 19 };
+const SYMBOL_KEY = {
+  ';': [42, 0], ':': [43, 0], ',': [44, 0], '=': [45, 0], '.': [46, 0], '/': [47, 0],
+  '!': [33, 1], '"': [34, 1], '#': [35, 1], '$': [36, 1], '%': [37, 1], '&': [38, 1],
+  '(': [40, 1], ')': [41, 1], '+': [42, 1], '*': [43, 1], '<': [44, 1], '-': [45, 1],
+  '>': [46, 1], '?': [47, 1], '_': [32, 1],
+};
+
 function mapKeyEvent(e) {
   const k = e.key;
 
@@ -305,31 +349,23 @@ function mapKeyEvent(e) {
     }
   }
 
-  const special = {
-    Enter: 48, Escape: 49, Delete: 51, Insert: 50,
-    F1: 52, Pause: 52,
-    ArrowUp: 27, ArrowDown: 28, ArrowLeft: 29, ArrowRight: 30,
-    Backspace: 29, ' ': 31,
-  };
-  if (Object.prototype.hasOwnProperty.call(special, k)) return { gal: special[k] };
+  if (Object.prototype.hasOwnProperty.call(SPECIAL_KEY, k)) return { gal: SPECIAL_KEY[k] };
 
-  const serbian = { 'č': 24, 'ć': 3, 'ž': 26, 'š': 19 };
   const lk = k.length === 1 ? k.toLowerCase() : k;
-  if (serbian[lk] && lk !== k) return { gal: serbian[lk], shift: true };
-  if (serbian[lk] && k === lk) return { gal: serbian[lk], shift: true };
+  if (Object.prototype.hasOwnProperty.call(SERBIAN_KEY, lk)) {
+    return { gal: SERBIAN_KEY[lk], shift: true };
+  }
 
-  if (/^[a-zA-Z]$/.test(k)) return { gal: lk.charCodeAt(0) - 96 };
+  if (k.length === 1) {
+    const cc = k.charCodeAt(0);
+    if (cc >= 65 && cc <= 90) return { gal: cc - 64 };
+    if (cc >= 97 && cc <= 122) return { gal: cc - 96 };
+    if (cc >= 48 && cc <= 57) return { gal: 32 + (cc - 48) };
+  }
 
-  if (/^[0-9]$/.test(k)) return { gal: 32 + Number(k) };
-
-  const sym = {
-    ';': [42, 0], ':': [43, 0], ',': [44, 0], '=': [45, 0], '.': [46, 0], '/': [47, 0],
-    '!': [33, 1], '"': [34, 1], '#': [35, 1], '$': [36, 1], '%': [37, 1], '&': [38, 1],
-    '(': [40, 1], ')': [41, 1], '+': [42, 1], '*': [43, 1], '<': [44, 1], '-': [45, 1],
-    '>': [46, 1], '?': [47, 1], '_': [32, 1],
-  };
-  if (Object.prototype.hasOwnProperty.call(sym, k)) {
-    return { gal: sym[k][0], shift: !!sym[k][1] };
+  if (Object.prototype.hasOwnProperty.call(SYMBOL_KEY, k)) {
+    const sym = SYMBOL_KEY[k];
+    return { gal: sym[0], shift: !!sym[1] };
   }
   return null;
 }
@@ -389,6 +425,10 @@ async function readLoop() {
 
 let rxState = 0, rxType = 0, rxLen = 0, rxPos = 0, rxSum = 0;
 const rxBuf = new Uint8Array(2049);
+const rxScreen = rxBuf.subarray(0, 512);
+const rxAttrs = rxBuf.subarray(512, 1024);
+const rxAttrs2 = rxBuf.subarray(1024, 1536);
+const rxAttrs3 = rxBuf.subarray(1536, 2048);
 
 function rxChunk(value) {
   let i = 0;
@@ -430,10 +470,10 @@ function rxByte(b) {
       break;
     case 6:
       if (b === rxSum && rxType === RSP_VIDEO && rxLen === 2049) {
-        screen.set(rxBuf.subarray(0, 512));
-        attrs.set(rxBuf.subarray(512, 1024));
-        attrs2.set(rxBuf.subarray(1024, 1536));
-        attrs3.set(rxBuf.subarray(1536, 2048));
+        screen.set(rxScreen);
+        attrs.set(rxAttrs);
+        attrs2.set(rxAttrs2);
+        attrs3.set(rxAttrs3);
         const flags = rxBuf[2048];
         colorMode = (flags & 1) !== 0;
         colorExt = (flags & 2) !== 0;
@@ -441,7 +481,7 @@ function rxByte(b) {
         if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
         dirty = true;
       } else if (b === rxSum && rxType === RSP_SCREEN && rxLen === 512) {
-        screen.set(rxBuf.subarray(0, 512));
+        screen.set(rxScreen);
         colorMode = false;
         colorExt = false;
         colorHalf = false;
@@ -608,8 +648,8 @@ async function loadGtp(bytes, filename) {
   setStatus(`Loading ${label} ...`, 'ok');
   let total = 0;
   for (const w of parsed.writes) {
-    for (let off = 0; off < w.data.length; off += 128) {
-      const chunk = w.data.subarray(off, Math.min(off + 128, w.data.length));
+    for (let off = 0; off < w.data.length; off += 1024) {
+      const chunk = w.data.subarray(off, Math.min(off + 1024, w.data.length));
       const addr = (w.addr + off) & 0xFFFF;
       const payload = new Uint8Array(2 + chunk.length);
       payload[0] = addr & 0xFF;

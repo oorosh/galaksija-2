@@ -128,6 +128,10 @@ void ay_render(int16_t *out, uint32_t count) {
     uint32_t eph = env_phase;
 
     uint8_t any_env = use_env[0] | use_env[1] | use_env[2];
+    if (!any_env && fixed_vol[0] == 0 && fixed_vol[1] == 0 && fixed_vol[2] == 0) {
+        memset(out, 0, count * sizeof(int16_t));
+        return;
+    }
     int32_t env_vol = vol_table[(env_count ^ env_attack) & 0x1F];
     uint8_t any_noise = (uint8_t)((!noise_off[0]) | (!noise_off[1]) | (!noise_off[2]));
     int32_t ch_vol0 = use_env[0] ? env_vol : fixed_vol[0];

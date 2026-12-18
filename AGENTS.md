@@ -98,7 +98,7 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
 ## USB CDC protocol (v1)
 Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - PC→dev: `0x01 KEY` `[code 1..53, down]`, `0x02 RESET`, `0x03 COLOR_DEMO`
-  (button removed), `0x04 WRITE_MEM` `[addr_lo,addr_hi,data≤128]` (ACKed),
+  (button removed), `0x04 WRITE_MEM` `[addr_lo,addr_hi,data≤1024]` (ACKed),
   `0x05 WARM_START` (ACKed).
 - dev→PC: `0x81 SCREEN` (512 legacy), `0x82 VIDEO` (2049 = 512 chars + 3×512
   attr planes + flags bit0 colour/bit1 3-band/bit2 right-half fg), `0x83 ACK`
@@ -132,6 +132,11 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - Useful hardware checks: `lsusb | grep 2e8a`, drive mounts `GALAKSIJA2`,
   `/dev/ttyACM0`; reading CDC frames with pyserial should yield `0x82` video
   (512-byte screen row 0 starts `@'READY` after boot).
+- End-to-end hardware smoke test (stdlib Python, no pyserial; close the web
+  app first so it doesn't hold `/dev/ttyACM0`): `python3 tools/hw_smoke.py
+  [/dev/ttyACM0]` checks boot video/READY, 50 Hz audio pacing, silent AY,
+  BASIC typing, 1024-byte `.GTP` load timing, and FlappyBird2
+  title/start/colour/SFX/crash/retry/BRK. Run after flashing `firmware/`.
 - When adding hardware-visible features: update `docs/SPEC.md` and
   `docs/REQUIREMENTS.md` first, add a Z80 conformance program to
   `tests/host_test.c` (`conf_*` + a check), and keep the Galaksija 1

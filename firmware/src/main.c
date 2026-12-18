@@ -17,7 +17,7 @@
 #define CMD_KEY       0x01
 #define CMD_RESET     0x02
 #define CMD_COLOR_DEMO 0x03
-#define CMD_WRITE_MEM 0x04   // [addr_lo, addr_hi, data...] up to 128 bytes
+#define CMD_WRITE_MEM 0x04   // [addr_lo, addr_hi, data...] up to 1024 bytes
 #define CMD_WARM_START 0x05 // jump to BASIC warm start after loading
 #define RSP_SCREEN    0x81   // legacy mono-only frame (unused by new client)
 #define RSP_VIDEO     0x82   // 512 chars + 3x512 attrs + 1 flags byte
@@ -29,6 +29,7 @@
 #define AUDIO_RING_MASK (AUDIO_RING_SIZE - 1u)
 #define SCREEN_SIZE   512
 #define VIDEO_SIZE    (SCREEN_SIZE * 4 + 1)   // flags: bit0 colour, bit1 3-band, bit2 right-half
+#define MEM_WRITE_MAX 1024
 
 #define FRAME_US      20000
 
@@ -39,8 +40,8 @@ static volatile bool reset_requested;
 static volatile bool color_demo_requested;
 static volatile bool mem_write_pending;
 static volatile uint16_t mem_write_addr;
-static volatile uint8_t mem_write_len;
-static uint8_t mem_write_data[128];
+static volatile uint16_t mem_write_len;
+static uint8_t mem_write_data[MEM_WRITE_MAX];
 static volatile bool warm_start_requested;
 static volatile bool ack_pending;
 static volatile uint64_t loading_until_us;
@@ -132,8 +133,10 @@ static void core1_main(void) {
         }
         if (mem_write_pending) {
             __dmb();
-            for (uint8_t i = 0; i < mem_write_len; i++) {
-                gal_mem_write((uint16_t)(mem_write_addr + i), mem_write_data[i]);
+            const uint16_t addr = mem_write_addr;
+            const uint16_t len = mem_write_len;
+            for (uint16_t i = 0; i < len; i++) {
+                gal_mem_write((uint16_t)(addr + i), mem_write_data[i]);
             }
             mem_write_pending = false;
             __dmb();
@@ -164,7 +167,7 @@ static void core1_main(void) {
 
             next_us += FRAME_US;
             now = time_us_64();
-            if (now - next_us > 200000) {
+            if ((int64_t)(now - next_us) > 200000) {
                 next_us = now;   // emulator fell behind; resync pacing
             }
         } else if (!core1_cmd_pending()) {
@@ -208,7 +211,7 @@ static void handle_frame(uint8_t type, const uint8_t *payload, uint16_t len) {
         __sev();
     } else if (type == CMD_WRITE_MEM && len >= 2 && len <= sizeof(mem_write_data) + 2) {
         mem_write_addr = (uint16_t)(payload[0] | ((uint16_t)payload[1] << 8));
-        mem_write_len = (uint8_t)(len - 2);
+        mem_write_len = (uint16_t)(len - 2);
         memcpy(mem_write_data, payload + 2, mem_write_len);
         __dmb();
         mem_write_pending = true;
@@ -223,8 +226,8 @@ static void handle_frame(uint8_t type, const uint8_t *payload, uint16_t len) {
     }
 }
 
-static uint8_t rx_type, rx_payload[130], rx_len, rx_pos, rx_sum;
-static uint16_t rx_len_full;
+static uint8_t rx_type, rx_payload[MEM_WRITE_MAX + 2], rx_sum;
+static uint16_t rx_len, rx_pos, rx_len_full;
 static uint8_t rx_state;
 
 static void rx_byte(uint8_t b) {
@@ -237,7 +240,7 @@ static void rx_byte(uint8_t b) {
         rx_len_full |= (uint16_t)b << 8;
         rx_sum += b;
         if (rx_len_full > sizeof(rx_payload)) { rx_state = 0; break; }
-        rx_len = (uint8_t)rx_len_full;
+        rx_len = rx_len_full;
         rx_pos = 0;
         rx_state = rx_len ? 5 : 6;
         break;
@@ -341,5 +344,8 @@ int main(void) {
                 }
             }
         }
+
+        // Idle until the next USB IRQ / key-service tick instead of spinning.
+        best_effort_wfe_or_timeout(make_timeout_time_us(1000));
     }
 }
