@@ -12,5 +12,8 @@ mkdir -p "$out"
 cc -std=c99 -Wall -Wextra -O2 -I firmware/src \
     tests/host_test.c firmware/src/emu.c firmware/src/z80.c firmware/src/ay.c \
     -o "$out/host_test"
+cc -std=c99 -Wall -Wextra -O2 -I firmware/src \
+    tests/z80_flag_test.c -o "$out/z80_flag_test"
+"$out/z80_flag_test"
 "$out/host_test" --emit "$out"
 "$out/host_test"

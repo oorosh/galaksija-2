@@ -318,8 +318,7 @@ Frames: `A5 5A type len_lo len_hi payload... checksum`
 
 - `0x01 KEY` (2 bytes): `[key_code 1..53, down 0/1]` PC → RP2040
 - `0x02 RESET` (0 bytes) PC → RP2040
-- `0x03 COLOR_DEMO` (0 bytes) PC → RP2040: toggle colour test pattern
-- `0x04 WRITE_MEM` (2..130 bytes): `[addr_lo, addr_hi, data...]` PC → RP2040
+- `0x04 WRITE_MEM` (2..1026 bytes): `[addr_lo, addr_hi, data...]` PC → RP2040
 - `0x05 WARM_START` (0 bytes) PC → RP2040: jump to BASIC warm start
 - `0x81 SCREEN` (512 bytes) legacy mono frame
 - `0x82 VIDEO` (2049 bytes) RP2040 → PC: 512 chars (`0x2800..0x29FF`),

@@ -97,8 +97,8 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
 
 ## USB CDC protocol (v1)
 Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
-- PC→dev: `0x01 KEY` `[code 1..53, down]`, `0x02 RESET`, `0x03 COLOR_DEMO`
-  (button removed), `0x04 WRITE_MEM` `[addr_lo,addr_hi,data≤1024]` (ACKed),
+- PC→dev: `0x01 KEY` `[code 1..53, down]`, `0x02 RESET`,
+  `0x04 WRITE_MEM` `[addr_lo,addr_hi,data≤1024]` (ACKed),
   `0x05 WARM_START` (ACKed).
 - dev→PC: `0x81 SCREEN` (512 legacy), `0x82 VIDEO` (2049 = 512 chars + 3×512
   attr planes + flags bit0 colour/bit1 3-band/bit2 right-half fg), `0x83 ACK`
@@ -121,7 +121,9 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   sound conformance (Z80 writing YM2149 ports `0x00/0x01` -> non-silent
   PCM), ROM C mapping/overlay (port `0x82`), graphics keyword/handler
   conformance, and BASIC `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`
-  regressions. Run it before every commit that touches `firmware/src/`.
+  regressions. Also runs `tests/z80_flag_test.c` (exhaustive add/sub/inc/dec/
+  logic/CP/CB flag check against independent references). Run it before every
+  commit that touches `firmware/src/`.
 - The same script writes `conf_colour.gtp` / `conf_sound.gtp` /
   `conf_romc.gtp` / `conf_gfx.gtp` (Z80 conformance programs) into the temp
   build dir; copy one to the `GALAKSIJA2` drive, load it with **Load .GTP**,

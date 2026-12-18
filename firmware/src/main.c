@@ -16,7 +16,6 @@
 #define PROTO_SYNC1   0x5A
 #define CMD_KEY       0x01
 #define CMD_RESET     0x02
-#define CMD_COLOR_DEMO 0x03
 #define CMD_WRITE_MEM 0x04   // [addr_lo, addr_hi, data...] up to 1024 bytes
 #define CMD_WARM_START 0x05 // jump to BASIC warm start after loading
 #define RSP_SCREEN    0x81   // legacy mono-only frame (unused by new client)
@@ -37,7 +36,6 @@ static uint8_t video_mailbox[VIDEO_SIZE];
 static volatile bool video_sending;
 static volatile bool video_force;
 static volatile bool reset_requested;
-static volatile bool color_demo_requested;
 static volatile bool mem_write_pending;
 static volatile uint16_t mem_write_addr;
 static volatile uint16_t mem_write_len;
@@ -112,7 +110,7 @@ static void build_video(uint8_t *out) {
 }
 
 static inline bool core1_cmd_pending(void) {
-    return reset_requested || color_demo_requested || mem_write_pending ||
+    return reset_requested || mem_write_pending ||
            warm_start_requested || video_force;
 }
 
@@ -126,10 +124,6 @@ static void core1_main(void) {
             reset_requested = false;
             gal_reset();
             ref_valid = false;
-        }
-        if (color_demo_requested) {
-            color_demo_requested = false;
-            gal_color_demo_toggle();
         }
         if (mem_write_pending) {
             __dmb();
@@ -205,10 +199,6 @@ static void handle_frame(uint8_t type, const uint8_t *payload, uint16_t len) {
         __dmb();
         __sev();
         keys_clear();
-    } else if (type == CMD_COLOR_DEMO && len == 0) {
-        color_demo_requested = true;
-        __dmb();
-        __sev();
     } else if (type == CMD_WRITE_MEM && len >= 2 && len <= sizeof(mem_write_data) + 2) {
         mem_write_addr = (uint16_t)(payload[0] | ((uint16_t)payload[1] << 8));
         mem_write_len = (uint16_t)(len - 2);

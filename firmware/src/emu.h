@@ -41,13 +41,8 @@ const uint8_t *gal_attrs3(void);                    // 512 right-half override b
 int gal_color_mode(void);                           // port 0x80 latch bits 0-2
 bool gal_video_dirty(void);                         // screen/attrs/mode changed
 void gal_clear_video_dirty(void);
-void gal_color_demo_toggle(void);                   // test pattern helper
 void gal_mem_write(uint16_t addr, uint8_t value);   // loader write (RAM/attrs)
 void gal_warm_start(void);                          // jump to BASIC warm start 0x0317
 void gal_disk_format(void);                         // erase flash disk to 0xFF
-const uint8_t *gal_disk_data(void);                 // 64 KB flash disk image
-uint32_t gal_disk_size(void);
-bool gal_disk_dirty(void);
-void gal_clear_disk_dirty(void);
 
 #endif

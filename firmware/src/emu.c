@@ -19,8 +19,6 @@
 #define DISK_SEC_H_PORT 0x87u
 #define DISK_CTRL_PORT 0x88u
 #define ATTR_BASE      0xE000u
-#define ATTR2_BASE     0xE200u
-#define ATTR3_BASE     0xE400u
 
 volatile uint8_t gal_keys[GAL_KEY_COUNT];
 
@@ -35,8 +33,6 @@ static uint16_t disk_sec;                 // current sector (0..2047)
 static uint8_t disk_off;                  // byte offset within sector (0..255)
 static uint8_t disk_err;                  // status bit 3
 static bool disk_inited;
-static bool disk_dirty;
-static bool color_demo_active;
 static bool video_dirty;
 static z80 cpu;
 static uint32_t target_cycles;
@@ -151,7 +147,6 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
             disk_err = 1;
         } else {
             disk[((uint32_t)disk_sec << 8) | disk_off] = value;
-            disk_dirty = true;
             disk_off++;
             if (disk_off == 0) disk_sec++;
         }
@@ -172,7 +167,6 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
             } else {
                 memset(&disk[(uint32_t)disk_sec << 8], 0xFF, GAL_DISK_SECTOR_SIZE);
                 disk_off = 0;
-                disk_dirty = true;
             }
         } else if (value == 0x02) {
             disk_err = 0;   // commit/sync (no-op in RAM backing)
@@ -202,12 +196,10 @@ void gal_reset(void) {
     if (!disk_inited) {
         memset(disk, 0xFF, sizeof(disk));
         disk_inited = true;
-        disk_dirty = false;
     }
     disk_sec = 0;
     disk_off = 0;
     disk_err = 0;
-    color_demo_active = false;
     video_dirty = true;
     ay_reset();
 
@@ -270,43 +262,4 @@ void gal_disk_format(void) {
     disk_sec = 0;
     disk_off = 0;
     disk_err = 0;
-    disk_dirty = false;
-}
-
-const uint8_t *gal_disk_data(void) {
-    return disk;
-}
-
-uint32_t gal_disk_size(void) {
-    return GAL_DISK_SIZE;
-}
-
-bool gal_disk_dirty(void) {
-    return disk_dirty;
-}
-
-void gal_clear_disk_dirty(void) {
-    disk_dirty = false;
-}
-
-void gal_color_demo_toggle(void) {
-    if (!color_demo_active) {
-        color_demo_active = true;
-        color_mode = 1;
-        for (int y = 0; y < 16; y++) {
-            for (int x = 0; x < 32; x++) {
-                // 16 vertical colour bars, two character columns wide.
-                uint8_t bg = (uint8_t)((x / 2) & 15);
-                uint8_t fg = (bg >= 9 || bg == 7 || bg == 6) ? 0 : 15;
-                attrs[y * 32 + x] = (uint8_t)((bg << 4) | fg);
-            }
-        }
-    } else {
-        color_demo_active = false;
-        color_mode = 1;
-        memset(attrs, 0x0F, sizeof(attrs));
-        memset(attrs2, 0xFF, sizeof(attrs2));
-        memset(attrs3, 0x0F, sizeof(attrs3));
-    }
-    video_dirty = true;
 }
