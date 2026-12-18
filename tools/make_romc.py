@@ -38,6 +38,11 @@ COLOR_CMD = 0x9000
 PLOT_CMD = 0x9400
 LINE_CMD = 0x9800
 CIRCLE_CMD = 0x9C00
+DSAVE_CMD = 0x8420
+DLOAD_CMD = 0x8424
+DIR_CMD = 0x8428
+ERASE_CMD = 0x842C
+DISK_CODE = 0x8440
 MASK_TABLE = 0x9E00
 Y_TABLE = 0x9F00
 
@@ -225,6 +230,49 @@ class Asm:
         self.emit(0xFA); self.word(target)
     def jr_nn(self, target):
         self.emit(0x18); self.rel(target)
+    # additional instructions for R9/R11 storage commands
+    def scf(self): self.emit(0x37)
+    def ret_z(self): self.emit(0xC8)
+    def ret_nz(self): self.emit(0xC0)
+    def ret_c(self): self.emit(0xD8)
+    def inc_de(self): self.emit(0x13)
+    def inc_b(self): self.emit(0x04)
+    def dec_b(self): self.emit(0x05)
+    def dec_d(self): self.emit(0x15)
+    def inc_c(self): self.emit(0x0C)
+    def ld_b_n(self, n): self.emit(0x06, n)
+    def ld_c_n(self, n): self.emit(0x0E, n)
+    def ld_a_ind_de(self): self.emit(0x1A)
+    def ld_ind_de_a(self): self.emit(0x12)
+    def ld_hl_ind_nn(self, nn): self.emit(0x2A, nn & 0xFF, nn >> 8)
+    def ld_de_ind_nn(self, nn): self.emit(0xED, 0x5B, nn & 0xFF, nn >> 8)
+    def ld_ix_l(self, d): self.emit(0xDD, 0x75, d)
+    def ld_ix_h(self, d): self.emit(0xDD, 0x74, d)
+    def ld_ix_n(self, d, n): self.emit(0xDD, 0x36, d, n)
+    def ld_e_ix(self, d): self.emit(0xDD, 0x5E, d)
+    def ld_d_ix(self, d): self.emit(0xDD, 0x56, d)
+    def ld_c_ix(self, d): self.emit(0xDD, 0x4E, d)
+    def ld_b_ix(self, d): self.emit(0xDD, 0x46, d)
+    def ld_ix_b(self, d): self.emit(0xDD, 0x70, d)
+    def ld_ix_c(self, d): self.emit(0xDD, 0x71, d)
+    def ld_ix_e(self, d): self.emit(0xDD, 0x73, d)
+    def ld_ix_d(self, d): self.emit(0xDD, 0x72, d)
+    def push_bc(self): self.emit(0xC5)
+    def push_af(self): self.emit(0xF5)
+    def djnz(self, target):
+        self.emit(0x10); self.rel(target)
+    def rst20(self): self.emit(0xE7)
+    def ex_de_hl(self): self.emit(0xEB)
+    def and_a(self): self.emit(0xA7)
+    def rra(self): self.emit(0x1F)
+    def srl_h(self): self.emit(0xCB, 0x3C)
+    def rr_l(self): self.emit(0xCB, 0x1D)
+    def inc_ix(self): self.emit(0xDD, 0x23)
+    def dec_ix(self): self.emit(0xDD, 0x2B)
+    def ld_e_h(self): self.emit(0x5C)
+    def ld_a_ind_ix(self, d): self.emit(0xDD, 0x7E, d)
+    def cp_ind_hl(self): self.emit(0xBE)
+    def cp_b(self): self.emit(0xB8)
 
 
 def note_period(midi):
@@ -314,10 +362,13 @@ def build():
 
     # --- Keyword table ----------------------------------------------------
     a.at(CMD_TABLE)
-    for kw, page in ((b"SOUND", 1), (b"PLAY", 2), (b"COLOR", 4),
-                     (b"PLOT", 5), (b"LINE", 6), (b"CIRCLE", 7)):
+    for kw, page, off in ((b"SOUND", 1, 0x00), (b"PLAY", 2, 0x00),
+                          (b"COLOR", 4, 0x00), (b"PLOT", 5, 0x00),
+                          (b"LINE", 6, 0x00), (b"CIRCLE", 7, 0x00),
+                          (b"DSAVE", 1, 0x20), (b"DLOAD", 1, 0x24),
+                          (b"DIR", 1, 0x28), (b"ERASE", 1, 0x2C)):
         a.emit(*kw)
-        a.emit(0xA0 | page, 0x00)  # $A0|page -> 0x8000 + page*0x400 + 0x00
+        a.emit(0xA0 | page, off)   # $A0|page,off -> 0x8000 + page*0x400 + off
     a.emit(0xA0, ROMC_MISS & 0xFF)  # fallback -> romc_miss (page 0)
 
     # --- SOUND reg,data (Galaxy Plus compatible raw YM2149 write) --------
@@ -330,6 +381,428 @@ def build():
     a.ld_a_l()
     a.out_n_a(0xBF)
     a.rst30()
+
+    # --- R9/R11 Flash-disk storage command stubs (page 1) ----------------
+    a.at(DSAVE_CMD); a.jp_nn("dsave_cmd")
+    a.at(DLOAD_CMD); a.jp_nn("dload_cmd")
+    a.at(DIR_CMD);   a.jp_nn("dir_cmd")
+    a.at(ERASE_CMD); a.jp_nn("erase_cmd")
+
+    # Shared storage frame (32 bytes allocated below saved IX/DE):
+    #   +0..7   parsed uppercase space-padded filename (8 B)
+    #   +8..23  directory entry buffer (16 B):
+    #             +8..15 name, +16 flags, +17 rsv, +18..19 load,
+    #             +20..21 len, +22..23 start_sec
+    #   +24     current slot index (0..31)
+    #   +25     scratch
+    #   +26..27 next_sec (uint16 LE)
+    #   +28..29 len / temp word (uint16 LE)
+    #   +30     free_slot (0..31 or 0xFF)
+    #   +31     temp
+    #   +32..33 saved IX
+    #   +34..35 saved DE (BASIC text pointer)
+    a.at(DISK_CODE)
+
+    a.label("disk_enter")
+    a.pop_hl()                  # HL = return address inside caller
+    a.push_de()
+    a.push_ix()
+    a.ex_de_hl()                # DE = return address
+    a.ld_hl_nn(0xFFE0)
+    a.add_hl_sp()
+    a.ld_sp_hl()                # allocate 32-byte frame
+    a.push_hl()
+    a.pop_ix()                  # IX = frame base
+    a.ex_de_hl()
+    a.jp_hl()
+
+    a.label("disk_leave")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(32); a.add_hl_de(); a.ld_sp_hl()
+    a.pop_ix()
+    a.pop_de()
+    a.rst30()
+
+    a.label("disk_fail")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(32); a.add_hl_de(); a.ld_sp_hl()
+    a.pop_ix()
+    a.pop_de()
+    a.jp_nn(0x078F)             # WHAT?
+
+    # disk_seek_slot: A = slot 0..31 -> seeks (sec=slot>>4, off=(slot&15)<<4)
+    a.label("disk_seek_slot")
+    a.push_af()
+    a.xor_a()
+    a.out_n_a(0x87)             # SEC_H = 0
+    a.pop_af()
+    a.push_af()
+    a.srl_a(); a.srl_a(); a.srl_a(); a.srl_a()
+    a.out_n_a(0x86)             # SEC_L = slot >> 4
+    a.pop_af()
+    a.and_n(0x0F)
+    a.add_a_a(); a.add_a_a(); a.add_a_a(); a.add_a_a()
+    a.out_n_a(0x85)             # OFFSET = (slot & 15) << 4
+    a.ret()
+
+    # disk_seek_sec: DE = sector -> seeks (sec=DE, off=0)
+    a.label("disk_seek_sec")
+    a.xor_a()
+    a.out_n_a(0x85)             # OFFSET = 0
+    a.ld_a_e(); a.out_n_a(0x86) # SEC_L
+    a.ld_a_d(); a.out_n_a(0x87) # SEC_H
+    a.ret()
+
+    # disk_read_dir: A = slot -> reads 16 bytes into IX+8..23
+    a.label("disk_read_dir")
+    a.call_nn("disk_seek_slot")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(8); a.add_hl_de()
+    a.ld_b_n(16)
+    a.label("drd_lp")
+    a.in_a_n(0x84)
+    a.ld_ind_hl_a()
+    a.inc_hl()
+    a.djnz("drd_lp")
+    a.ret()
+
+    # disk_write_dir: A = slot -> writes 16 bytes from IX+8..23
+    a.label("disk_write_dir")
+    a.call_nn("disk_seek_slot")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(8); a.add_hl_de()
+    a.ld_b_n(16)
+    a.label("dwd_lp")
+    a.ld_a_ind_hl()
+    a.out_n_a(0x84)
+    a.inc_hl()
+    a.djnz("dwd_lp")
+    a.ret()
+
+    # disk_name_eq: compare IX+0..7 with IX+8..15; Z=1 if match
+    a.label("disk_name_eq")
+    a.push_ix(); a.pop_hl()     # HL = IX+0
+    a.push_de()
+    a.push_hl(); a.pop_de()
+    a.ld_bc_nn(8); a.emit(0x09) # ADD HL,BC -> HL = IX+8
+    a.ld_b_n(8)
+    a.label("dne_lp")
+    a.ld_a_ind_de()
+    a.cp_ind_hl()
+    a.jr_nz("dne_no")
+    a.inc_de(); a.inc_hl()
+    a.djnz("dne_lp")
+    a.pop_de()
+    a.xor_a()                   # Z = 1
+    a.ret()
+    a.label("dne_no")
+    a.pop_de()
+    a.ld_a_n(1); a.or_a()       # Z = 0
+    a.ret()
+
+    # disk_parse_name: reads quoted 1-8 char name from saved DE (IX+34..35)
+    # into IX+0..7 (uppercased, space-padded), updates IX+34..35. CF=1 on err.
+    a.label("disk_parse_name")
+    a.ld_l_ix(34); a.ld_h_ix(35)
+    a.ex_de_hl()                # DE = BASIC text pointer
+    a.label("dpn_sp")
+    a.ld_a_ind_de()
+    a.cp_n(0x20)
+    a.jr_nz("dpn_q")
+    a.inc_de()
+    a.jr_nn("dpn_sp")
+    a.label("dpn_q")
+    a.cp_n(0x22)                # '"'
+    a.jr_nz("dpn_err")
+    a.inc_de()
+    # pre-fill IX+0..7 with spaces
+    a.push_ix(); a.pop_hl()
+    a.ld_b_n(8)
+    a.label("dpn_fill")
+    a.ld_a_n(0x20); a.ld_ind_hl_a(); a.inc_hl()
+    a.djnz("dpn_fill")
+    a.push_ix(); a.pop_hl()
+    a.ld_c_n(0)                 # char count
+    a.label("dpn_lp")
+    a.ld_a_ind_de()
+    a.cp_n(0x22)
+    a.jr_z("dpn_end")
+    a.cp_n(0x20)
+    a.jr_c("dpn_err")           # reject CR / control chars
+    a.ld_b_a()
+    a.ld_a_c()
+    a.cp_n(8)
+    a.jr_nc("dpn_err")          # > 8 chars
+    a.ld_a_b()
+    a.cp_n(0x61)                # 'a'
+    a.jr_c("dpn_up")
+    a.cp_n(0x7B)                # 'z'+1
+    a.jr_nc("dpn_up")
+    a.and_n(0xDF)               # fold to uppercase
+    a.label("dpn_up")
+    a.ld_ind_hl_a()
+    a.inc_hl(); a.inc_de(); a.inc_c()
+    a.jr_nn("dpn_lp")
+    a.label("dpn_end")
+    a.ld_a_c(); a.or_a()
+    a.jr_z("dpn_err")           # empty name
+    a.inc_de()                  # skip closing '"'
+    a.ex_de_hl()
+    a.ld_ix_l(34); a.ld_ix_h(35)
+    a.or_a()                    # CF = 0
+    a.ret()
+    a.label("dpn_err")
+    a.scf()
+    a.ret()
+
+    # disk_find_name: returns CF=0, A=slot if active match found; else CF=1
+    a.label("disk_find_name")
+    a.xor_a()
+    a.label("dfn_lp")
+    a.ld_ix_a(24)
+    a.call_nn("disk_read_dir")
+    a.ld_a_ix(16)
+    a.cp_n(0x01)
+    a.jr_nz("dfn_next")
+    a.call_nn("disk_name_eq")
+    a.jr_nz("dfn_next")
+    a.ld_a_ix(24)
+    a.or_a()                    # CF = 0
+    a.ret()
+    a.label("dfn_next")
+    a.ld_a_ix(24)
+    a.inc_a()
+    a.cp_n(32)
+    a.jr_c("dfn_lp")
+    a.scf()
+    a.ret()
+
+    # disk_cap_secs: returns HL = disk capacity in 256-byte sectors
+    a.label("disk_cap_secs")
+    a.in_a_n(0x88)
+    a.srl_a(); a.srl_a(); a.srl_a(); a.srl_a()
+    a.and_n(0x0F)
+    a.ld_b_a()
+    a.ld_hl_nn(256)             # cap 0 = 256 sectors (64 KB)
+    a.ld_a_b(); a.or_a()
+    a.ret_z()
+    a.label("dcs_lp")
+    a.add_hl_hl()
+    a.djnz("dcs_lp")
+    a.ret()
+
+    # disk_print_dec: prints unsigned 16-bit HL via RST $20
+    a.label("disk_print_dec")
+    a.ld_c_n(0)                 # printed-nonzero flag
+    for div in (10000, 1000, 100, 10):
+        a.ld_de_nn(div)
+        a.call_nn("dpd_dig")
+    a.ld_a_l()
+    a.add_a_n(0x30)
+    a.rst20()
+    a.ret()
+    a.label("dpd_dig")
+    a.ld_b_n(0xFF)
+    a.label("dpd_sub")
+    a.inc_b()
+    a.or_a()
+    a.sbc_hl_de()
+    a.jr_nc("dpd_sub")
+    a.add_hl_de()
+    a.ld_a_b()
+    a.or_c()
+    a.ret_z()
+    a.ld_c_n(1)
+    a.ld_a_b()
+    a.add_a_n(0x30)
+    a.rst20()
+    a.ret()
+
+    # --- DSAVE "NAME" -----------------------------------------------------
+    a.label("dsave_cmd")
+    a.pop_af()
+    a.call_nn("disk_enter")
+    a.call_nn("disk_parse_name")
+    a.jp_c("disk_fail")
+    # len = (0x2C38) - 0x2C36; validate 0 < len and (0x2C38) <= (0x2A6A)
+    a.ld_hl_ind_nn(0x2A6A)      # HL = RAMTOP
+    a.ld_de_ind_nn(0x2C38)      # DE = end
+    a.or_a(); a.sbc_hl_de()
+    a.jp_c("disk_fail")
+    a.ex_de_hl()                # HL = end
+    a.ld_de_nn(0x2C36)
+    a.or_a(); a.sbc_hl_de()     # HL = len
+    a.jp_c("disk_fail")
+    a.ld_a_h(); a.or_l()
+    a.jp_z("disk_fail")
+    a.ld_ix_l(28); a.ld_ix_h(29)
+
+    # remove existing entry with the same name (if any)
+    a.call_nn("disk_find_name")
+    a.jr_c("ds_no_dup")
+    a.ld_ix_n(8, 0xFF)
+    a.ld_ix_n(16, 0x00)
+    a.call_nn("disk_write_dir")
+    a.label("ds_no_dup")
+
+    # scan directory for free_slot (IX+30) and next_sec (IX+26..27)
+    a.ld_ix_n(30, 0xFF)
+    a.ld_ix_n(26, 2); a.ld_ix_n(27, 0)
+    a.xor_a()
+    a.label("ds_scan")
+    a.ld_ix_a(24)
+    a.call_nn("disk_read_dir")
+    a.ld_a_ix(16)
+    a.cp_n(0x01)
+    a.jr_z("ds_used")
+    a.ld_a_ix(30)
+    a.cp_n(0xFF)
+    a.jr_nz("ds_next")
+    a.ld_a_ix(24); a.ld_ix_a(30)
+    a.jr_nn("ds_next")
+    a.label("ds_used")
+    # end_sec = start_sec + ((len + 255) >> 8)
+    a.ld_l_ix(20); a.ld_h_ix(21)
+    a.ld_de_nn(255); a.add_hl_de()
+    a.ld_e_h(); a.ld_d_n(0)     # DE = ceil(len/256)
+    a.ld_l_ix(22); a.ld_h_ix(23)
+    a.add_hl_de()               # HL = end_sec
+    a.ld_e_ix(26); a.ld_d_ix(27)
+    a.push_hl()
+    a.or_a(); a.sbc_hl_de()
+    a.pop_hl()
+    a.jr_c("ds_next")
+    a.ld_ix_l(26); a.ld_ix_h(27)
+    a.label("ds_next")
+    a.ld_a_ix(24); a.inc_a()
+    a.cp_n(32)
+    a.jr_c("ds_scan")
+
+    # check free_slot exists and next_sec + ceil(len/256) <= cap
+    a.ld_a_ix(30); a.cp_n(0xFF)
+    a.jp_z("disk_fail")
+    a.ld_l_ix(28); a.ld_h_ix(29)
+    a.ld_de_nn(255); a.add_hl_de()
+    a.ld_e_h(); a.ld_d_n(0)
+    a.ld_l_ix(26); a.ld_h_ix(27)
+    a.add_hl_de()               # HL = end_sec needed
+    a.ex_de_hl()                # DE = end_sec needed
+    a.call_nn("disk_cap_secs")  # HL = cap
+    a.or_a(); a.sbc_hl_de()
+    a.jp_c("disk_fail")
+
+    # stream program bytes from 0x2C36 to next_sec
+    a.ld_e_ix(26); a.ld_d_ix(27)
+    a.call_nn("disk_seek_sec")
+    a.ld_hl_nn(0x2C36)
+    a.ld_c_ix(28); a.ld_b_ix(29)
+    a.label("ds_wr")
+    a.ld_a_ind_hl()
+    a.out_n_a(0x84)
+    a.inc_hl()
+    a.dec_bc()
+    a.ld_a_b(); a.or_c()
+    a.jr_nz("ds_wr")
+
+    # build and write 16-byte directory entry into free_slot
+    a.ld_b_n(8)
+    a.push_ix(); a.pop_hl()
+    a.label("ds_cpn")
+    a.ld_a_ind_hl()
+    a.push_hl()
+    a.ld_de_nn(8); a.add_hl_de()
+    a.ld_ind_hl_a()
+    a.pop_hl(); a.inc_hl()
+    a.djnz("ds_cpn")
+    a.ld_ix_n(16, 0x01)         # flags = active BASIC program
+    a.ld_ix_n(17, 0x00)         # reserved
+    a.ld_ix_n(18, 0x36); a.ld_ix_n(19, 0x2C)  # load = 0x2C36
+    a.ld_a_ix(28); a.ld_ix_a(20)
+    a.ld_a_ix(29); a.ld_ix_a(21)
+    a.ld_a_ix(26); a.ld_ix_a(22)
+    a.ld_a_ix(27); a.ld_ix_a(23)
+    a.ld_a_ix(30)
+    a.call_nn("disk_write_dir")
+    a.ld_a_n(0x02); a.out_n_a(0x88)  # COMMIT
+    a.jp_nn("disk_leave")
+
+    # --- DLOAD "NAME" -----------------------------------------------------
+    a.label("dload_cmd")
+    a.pop_af()
+    a.call_nn("disk_enter")
+    a.call_nn("disk_parse_name")
+    a.jp_c("disk_fail")
+    a.call_nn("disk_find_name")
+    a.jp_c("disk_fail")
+    # verify load_addr == 0x2C36
+    a.ld_a_ix(18); a.cp_n(0x36); a.jp_nz("disk_fail")
+    a.ld_a_ix(19); a.cp_n(0x2C); a.jp_nz("disk_fail")
+    # verify 0 < len and 0x2C36 + len <= RAMTOP
+    a.ld_l_ix(20); a.ld_h_ix(21)
+    a.ld_a_h(); a.or_l(); a.jp_z("disk_fail")
+    a.ld_de_nn(0x2C36); a.add_hl_de()
+    a.jp_c("disk_fail")
+    a.ex_de_hl()                # DE = end addr
+    a.ld_hl_ind_nn(0x2A6A)      # HL = RAMTOP
+    a.or_a(); a.sbc_hl_de()
+    a.jp_c("disk_fail")
+    # stream bytes from start_sec into 0x2C36
+    a.ld_e_ix(22); a.ld_d_ix(23)
+    a.call_nn("disk_seek_sec")
+    a.ld_hl_nn(0x2C36)
+    a.ld_c_ix(20); a.ld_b_ix(21)
+    a.label("dl_rd")
+    a.in_a_n(0x84)
+    a.ld_ind_hl_a()
+    a.inc_hl()
+    a.dec_bc()
+    a.ld_a_b(); a.or_c()
+    a.jr_nz("dl_rd")
+    a.jp_nn("disk_leave")
+
+    # --- DIR --------------------------------------------------------------
+    a.label("dir_cmd")
+    a.pop_af()
+    a.call_nn("disk_enter")
+    a.xor_a()
+    a.label("dir_lp")
+    a.ld_ix_a(24)
+    a.call_nn("disk_read_dir")
+    a.ld_a_ix(16)
+    a.cp_n(0x01)
+    a.jr_nz("dir_next")
+    # print 8-char name
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(8); a.add_hl_de()
+    a.ld_b_n(8)
+    a.label("dir_nm")
+    a.ld_a_ind_hl()
+    a.rst20()
+    a.inc_hl()
+    a.djnz("dir_nm")
+    a.ld_a_n(0x20); a.rst20()
+    a.ld_l_ix(20); a.ld_h_ix(21)
+    a.call_nn("disk_print_dec")
+    a.ld_a_n(0x0D); a.rst20()
+    a.label("dir_next")
+    a.ld_a_ix(24); a.inc_a()
+    a.cp_n(32)
+    a.jr_c("dir_lp")
+    a.jp_nn("disk_leave")
+
+    # --- ERASE "NAME" -----------------------------------------------------
+    a.label("erase_cmd")
+    a.pop_af()
+    a.call_nn("disk_enter")
+    a.call_nn("disk_parse_name")
+    a.jp_c("disk_fail")
+    a.call_nn("disk_find_name")
+    a.jp_c("disk_fail")
+    a.ld_ix_n(8, 0xFF)
+    a.ld_ix_n(16, 0x00)
+    a.call_nn("disk_write_dir")
+    a.ld_a_n(0x02); a.out_n_a(0x88)  # COMMIT
+    a.jp_nn("disk_leave")
 
     # --- PLAY channel,note,duration --------------------------------------
     a.at(PLAY_CMD)
@@ -875,7 +1348,8 @@ def header(rom):
         "// Galaksija 2.0 extension ROM C (8 KB at 0x8000-0x9FFF).",
         "// Generated by tools/make_romc.py - do not edit by hand.",
         "// Cold-boots through the port 0x82 overlay at 0x0000, hooks BASIC",
-        "// link 0x2BA9 and implements SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE.",
+        "// link 0x2BA9 and implements SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE and",
+        "// DSAVE/DLOAD/DIR/ERASE flash-disk storage commands.",
         "#ifndef GAL_ROMC_H",
         "#define GAL_ROMC_H",
         "static const unsigned char GAL_ROM_C[8192] = {",

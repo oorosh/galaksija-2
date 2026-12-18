@@ -313,6 +313,40 @@ CIRCLE 32,24,10            : REM kružnica u sredini
   `READY`. Ulazi: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
   `CIRCLE 0x9C00`.
 
+### Flash-disk skladište (R9/R11, ROM C)
+
+Galaksija 2.0 dodaje flash/EEPROM disk na I/O portovima **`0x84–0x88`**
+(64 KB / 256 × 256-bajtnih sektora u referentnom emulatoru; protokol adresira
+do 512 KB / 2.048 sektora). Originalne kasetne naredbe `SAVE` i `OLD` ostaju
+potpuno netaknute.
+
+| Port | Naziv | Pristup | Opis |
+| --- | --- | --- | --- |
+| `0x84` | `DISK_DATA` | R/W | Bajt na `(sector, offset)`, automatski uvećava `offset` (`255→0` prelazi na sledeći sektor) |
+| `0x85` | `DISK_OFFSET` | R/W | Pozicija bajta `0–255` unutar tekućeg sektora |
+| `0x86` | `DISK_SEC_L` | R/W | Donji bajt broja sektora (bitovi `0–7`) |
+| `0x87` | `DISK_SEC_H` | R/W | Gornji bitovi broja sektora (`8–10`) |
+| `0x88` | `DISK_CTRL` | W/R | Čitanje: bit 0 spreman, bit 1 upisiv, bit 2 zauzet, bit 3 greška, bitovi 4–7 kapacitet (`0`=64 KB, `1`=128 KB, `2`=256 KB, `3`=512 KB). Upis: `0x00` reset pokazivača i greške, `0x01` brisanje sektora (`0xFF`), `0x02` commit/sync |
+
+Sektori 0–1 čuvaju ravan direktorijum od 32 ulaza (16 bajtova po ulazu: ime 8
+velikih slova dopunjeno razmacima, zastavica `0x01`, rezervisano, adresa
+učitavanja LE `0x2C36`, dužina LE, početni sektor LE). Sadržaj diska opstaje
+posle reseta procesora.
+
+```basic
+10 PRINT "ZDRAVO"
+DSAVE "ZDRAVO"             : REM snima BASIC program 0x2C36..(0x2C38)
+NEW
+DIR                        : REM prikazuje snimljene fajlove i veličinu
+DLOAD "ZDRAVO"             : REM učitava nazad u 0x2C36..
+RUN
+ERASE "ZDRAVO"             : REM briše ulaz iz direktorijuma
+```
+
+- Imena su 1–8 karaktera pod navodnicima (pretvaraju se u velika slova).
+- Nepostojeća/neispravna imena, pun disk ili preveliki programi vraćaju `WHAT?`.
+- Ulazi u ROM C: `DSAVE 0x8420`, `DLOAD 0x8424`, `DIR 0x8428`, `ERASE 0x842C`.
+
 ### Učitavanje `.gtp` datoteke
 - U web TV-u: **Load .GTP**, izaberi datoteku iz `GALAKSIJA2/SOFTWARE/`
   (uključeno je 57 klasičnih programa + `AYTEST.GTP` test zvuka +

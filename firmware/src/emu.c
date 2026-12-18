@@ -11,11 +11,16 @@
 #define FRAME_HZ 50u
 #define FRAME_CYCLES (CPU_HZ / FRAME_HZ)   // 61440 T-states
 
-#define IO_CTRL_PORT 0x80u
+#define IO_CTRL_PORT   0x80u
 #define ROMC_CTRL_PORT 0x82u
-#define ATTR_BASE    0xE000u
-#define ATTR2_BASE   0xE200u
-#define ATTR3_BASE   0xE400u
+#define DISK_DATA_PORT 0x84u
+#define DISK_OFF_PORT  0x85u
+#define DISK_SEC_L_PORT 0x86u
+#define DISK_SEC_H_PORT 0x87u
+#define DISK_CTRL_PORT 0x88u
+#define ATTR_BASE      0xE000u
+#define ATTR2_BASE     0xE200u
+#define ATTR3_BASE     0xE400u
 
 volatile uint8_t gal_keys[GAL_KEY_COUNT];
 
@@ -25,6 +30,12 @@ static uint8_t attrs2[GAL_ATTR_COUNT];    // 0xE200..0xE3FF (mid/bottom fg)
 static uint8_t attrs3[GAL_ATTR_COUNT];    // 0xE400..0xE5FF (right-half fg)
 static uint8_t color_mode;                // port 0x80 latch bits 0-2
 static uint8_t romc_overlay;              // port 0x82 bit 0: ROM C at 0x0000
+static uint8_t disk[GAL_DISK_SIZE];       // 64 KB flash/EEPROM disk (R9)
+static uint16_t disk_sec;                 // current sector (0..2047)
+static uint8_t disk_off;                  // byte offset within sector (0..255)
+static uint8_t disk_err;                  // status bit 3
+static bool disk_inited;
+static bool disk_dirty;
 static bool color_demo_active;
 static bool video_dirty;
 static z80 cpu;
@@ -82,6 +93,23 @@ static uint8_t gal_port_in(z80 *z, uint8_t port) {
     (void)z;
     if (port == IO_CTRL_PORT) return color_mode;
     if (port == ROMC_CTRL_PORT) return romc_overlay;
+    if (port == DISK_DATA_PORT) {
+        if (disk_sec >= GAL_DISK_SECTORS) {
+            disk_err = 1;
+            return 0xFF;
+        }
+        uint8_t b = disk[((uint32_t)disk_sec << 8) | disk_off];
+        disk_off++;
+        if (disk_off == 0) disk_sec++;
+        return b;
+    }
+    if (port == DISK_OFF_PORT) return disk_off;
+    if (port == DISK_SEC_L_PORT) return (uint8_t)(disk_sec & 0xFFu);
+    if (port == DISK_SEC_H_PORT) return (uint8_t)((disk_sec >> 8) & 0x07u);
+    if (port == DISK_CTRL_PORT) {
+        // bit0=ready, bit1=writable, bit2=busy(0), bit3=error, bits4..7=cap(0=64KB)
+        return (uint8_t)(0x03u | (disk_err ? 0x08u : 0u));
+    }
     // AY/YM2149 is write-only on the Galaksija sound interface.
     return 0xFF;
 }
@@ -94,6 +122,39 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
         color_mode = next;
     } else if (port == ROMC_CTRL_PORT) {
         romc_overlay = value & 1;
+    } else if (port == DISK_DATA_PORT) {
+        if (disk_sec >= GAL_DISK_SECTORS) {
+            disk_err = 1;
+        } else {
+            disk[((uint32_t)disk_sec << 8) | disk_off] = value;
+            disk_dirty = true;
+            disk_off++;
+            if (disk_off == 0) disk_sec++;
+        }
+    } else if (port == DISK_OFF_PORT) {
+        disk_off = value;
+    } else if (port == DISK_SEC_L_PORT) {
+        disk_sec = (uint16_t)((disk_sec & 0xFF00u) | value);
+    } else if (port == DISK_SEC_H_PORT) {
+        disk_sec = (uint16_t)((disk_sec & 0x00FFu) | (((uint16_t)(value & 0x07u)) << 8));
+    } else if (port == DISK_CTRL_PORT) {
+        if (value == 0x00) {
+            disk_sec = 0;
+            disk_off = 0;
+            disk_err = 0;
+        } else if (value == 0x01) {
+            if (disk_sec >= GAL_DISK_SECTORS) {
+                disk_err = 1;
+            } else {
+                memset(&disk[(uint32_t)disk_sec << 8], 0xFF, GAL_DISK_SECTOR_SIZE);
+                disk_off = 0;
+                disk_dirty = true;
+            }
+        } else if (value == 0x02) {
+            disk_err = 0;   // commit/sync (no-op in RAM backing)
+        } else {
+            disk_err = 1;
+        }
     } else if (port == 0x00 || port == 0xBE) {
         ay_select(value);
     } else if (port == 0x01 || port == 0xBF) {
@@ -113,6 +174,14 @@ void gal_reset(void) {
     // Galaksija 1 software never touches attrs/port 0x80, so it runs unchanged.
     color_mode = 1;
     romc_overlay = 1;   // boot: ROM C first 4 KB responds at 0x0000
+    if (!disk_inited) {
+        memset(disk, 0xFF, sizeof(disk));
+        disk_inited = true;
+        disk_dirty = false;
+    }
+    disk_sec = 0;
+    disk_off = 0;
+    disk_err = 0;
     color_demo_active = false;
     video_dirty = true;
     ay_reset();
@@ -166,6 +235,31 @@ void gal_mem_write(uint16_t addr, uint8_t value) {
 
 void gal_warm_start(void) {
     cpu.pc = 0x0317;   // Galaksija BASIC warm start entry point
+}
+
+void gal_disk_format(void) {
+    memset(disk, 0xFF, sizeof(disk));
+    disk_inited = true;
+    disk_sec = 0;
+    disk_off = 0;
+    disk_err = 0;
+    disk_dirty = false;
+}
+
+const uint8_t *gal_disk_data(void) {
+    return disk;
+}
+
+uint32_t gal_disk_size(void) {
+    return GAL_DISK_SIZE;
+}
+
+bool gal_disk_dirty(void) {
+    return disk_dirty;
+}
+
+void gal_clear_disk_dirty(void) {
+    disk_dirty = false;
 }
 
 void gal_color_demo_toggle(void) {

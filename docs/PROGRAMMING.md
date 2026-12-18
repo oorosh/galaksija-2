@@ -312,6 +312,41 @@ CIRCLE 32,24,10            : REM circle outline in the middle
   Handler entries: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
   `CIRCLE 0x9C00`.
 
+### Flash-disk storage (R9/R11, ROM C)
+
+Galaksija 2.0 adds a byte-writable flash/EEPROM-equivalent disk on I/O ports
+**`0x84–0x88`** (64 KB / 256 × 256-byte sectors in the reference emulator;
+protocol addresses up to 512 KB / 2,048 sectors). Original cassette `SAVE` and
+`OLD` stay completely untouched.
+
+| Port | Name | Access | Description |
+| --- | --- | --- | --- |
+| `0x84` | `DISK_DATA` | R/W | Byte at `(sector, offset)`, auto-increments `offset` (`255→0` advances `sector`) |
+| `0x85` | `DISK_OFFSET` | R/W | Byte offset `0–255` within the current sector |
+| `0x86` | `DISK_SEC_L` | R/W | Sector number bits `0–7` |
+| `0x87` | `DISK_SEC_H` | R/W | Sector number bits `8–10` |
+| `0x88` | `DISK_CTRL` | W/R | Read: bit 0 ready, bit 1 writable, bit 2 busy, bit 3 error, bits 4–7 capacity (`0`=64 KB, `1`=128 KB, `2`=256 KB, `3`=512 KB). Write: `0x00` reset pointer & clear error, `0x01` erase sector (`0xFF`), `0x02` commit/sync |
+
+Sectors 0–1 hold a 32-entry flat directory (16 bytes/entry: 8-byte uppercase
+space-padded name, flags `0x01`, reserved, load address LE `0x2C36`, length LE,
+start sector LE). Disk contents survive CPU resets.
+
+```basic
+10 PRINT "HELLO"
+DSAVE "HELLO"              : REM save BASIC program 0x2C36..(0x2C38)
+NEW
+DIR                        : REM list saved files and byte sizes
+DLOAD "HELLO"              : REM load back into 0x2C36..
+RUN
+ERASE "HELLO"              : REM remove directory entry
+```
+
+- Filenames are 1–8 characters inside quotes (folded to uppercase).
+- Missing/invalid filenames, empty/overlong names, full disk or oversized
+  programs print `WHAT?`.
+- Entry stubs in ROM C: `DSAVE 0x8420`, `DLOAD 0x8424`, `DIR 0x8428`,
+  `ERASE 0x842C`.
+
 ### Loading `.gtp`
 - In the browser TV: **Load .GTP**, choose a file from
   `GALAKSIJA2/SOFTWARE/` (57 classic programs + `AYTEST.GTP` sound test +

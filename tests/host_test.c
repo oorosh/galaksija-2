@@ -157,6 +157,7 @@ static int load_gtp(const char *path) {
 #define CONF_SOUND_ADDR  0x3100
 #define CONF_ROMC_ADDR   0x3200
 #define CONF_GFX_ADDR    0x3300
+#define CONF_DISK_ADDR   0x3400
 
 // Colour: port 0x80 = 7 (colour + 3-band + right half), one byte into each
 // attribute plane, then DI/HALT so it never returns to BASIC.
@@ -221,6 +222,20 @@ static const uint8_t conf_gfx[] = {
     0x80, 0xF3, 0x76,
 };
 
+// Flash disk (R9): check status port 0x88, seek/write/wrap across sector
+// 200:254..201:1, read back, erase sector 200, error bit on bad command 0x7F
+// and clear on 0x00. Pass -> port 0x80 = 7; fail -> 0.
+static const uint8_t conf_disk[] = {
+    0xDB, 0x88, 0xE6, 0x0F, 0xFE, 0x03, 0x20, 0x6A, 0xAF, 0xD3, 0x87, 0x3E, 0xC8, 0xD3, 0x86, 0x3E,
+    0xFE, 0xD3, 0x85, 0x3E, 0x5A, 0xD3, 0x84, 0x3E, 0xA5, 0xD3, 0x84, 0x3E, 0x3C, 0xD3, 0x84, 0xDB,
+    0x86, 0xFE, 0xC9, 0x20, 0x4D, 0xDB, 0x85, 0xFE, 0x01, 0x20, 0x47, 0x3E, 0xC8, 0xD3, 0x86, 0x3E,
+    0xFE, 0xD3, 0x85, 0xDB, 0x84, 0xFE, 0x5A, 0x20, 0x39, 0xDB, 0x84, 0xFE, 0xA5, 0x20, 0x33, 0xDB,
+    0x84, 0xFE, 0x3C, 0x20, 0x2D, 0x3E, 0xC8, 0xD3, 0x86, 0x3E, 0x01, 0xD3, 0x88, 0x3E, 0xFE, 0xD3,
+    0x85, 0xDB, 0x84, 0xFE, 0xFF, 0x20, 0x1B, 0x3E, 0x7F, 0xD3, 0x88, 0xDB, 0x88, 0xE6, 0x08, 0xFE,
+    0x08, 0x20, 0x0F, 0xAF, 0xD3, 0x88, 0xDB, 0x88, 0xE6, 0x08, 0x20, 0x06, 0x3E, 0x07, 0xD3, 0x80,
+    0xF3, 0x76, 0xAF, 0xD3, 0x80, 0xF3, 0x76,
+};
+
 static void load_code(uint16_t addr, const uint8_t *code, unsigned n) {
     for (unsigned i = 0; i < n; i++) gal_mem_write((uint16_t)(addr + i), code[i]);
 }
@@ -271,6 +286,10 @@ static void emit_all(const char *dir) {
     if (emit_gtp(path, "CONF GFX", CONF_GFX_ADDR, conf_gfx,
                  sizeof(conf_gfx)))
         printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_GFX_ADDR);
+    snprintf(path, sizeof(path), "%s/conf_disk.gtp", dir);
+    if (emit_gtp(path, "CONF DISK", CONF_DISK_ADDR, conf_disk,
+                 sizeof(conf_disk)))
+        printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_DISK_ADDR);
 }
 
 // --- tests ---------------------------------------------------------------
@@ -507,6 +526,79 @@ static void test_basic_gfx(void) {
     check(screen_has("WHAT?"), "romc: BASIC COLOR rejects out-of-range colour");
 }
 
+static void test_disk(void) {
+    gal_disk_format();
+    boot();
+    load_code(CONF_DISK_ADDR, conf_disk, sizeof(conf_disk));
+    type_text("A=USR(13312)\n");             // 13312 = 0x3400
+    frames(20);
+    check(gal_color_mode() == 7, "disk: R9 ports 0x84-0x88 conformance");
+    if (gal_color_mode() != 7) {
+        printf("  color_mode=%d (expected 7)\n", gal_color_mode());
+        dump_screen();
+    }
+
+    gal_disk_format();
+    boot();
+    type_text("10 PRINT 42\n");
+    frames(10);
+    type_text("DSAVE \"TEST\"\n");
+    frames(20);
+    check(!screen_has("WHAT?"), "disk: BASIC DSAVE saves program cleanly");
+    if (screen_has("WHAT?")) dump_screen();
+
+    type_text("NEW\n");
+    frames(10);
+    type_text("DIR\n");
+    frames(20);
+    check(screen_has("TEST") && !screen_has("WHAT?"), "disk: BASIC DIR lists saved file");
+    if (!screen_has("TEST")) dump_screen();
+
+    // Verify persistence across a CPU hard reset.
+    boot();
+    type_text("DLOAD \"TEST\"\n");
+    frames(20);
+    check(!screen_has("WHAT?"), "disk: BASIC DLOAD survives reset");
+    if (screen_has("WHAT?")) dump_screen();
+    type_text("RUN\n");
+    frames(20);
+    check(screen_has("42") && !screen_has("WHAT?"), "disk: DLOAD program runs and prints 42");
+    if (!screen_has("42")) dump_screen();
+
+    // Overwrite existing file cleanly.
+    type_text("10 PRINT 99\n");
+    frames(10);
+    type_text("DSAVE \"test\"\n");
+    frames(20);
+    check(!screen_has("WHAT?"), "disk: BASIC DSAVE overwrites case-insensitively");
+    type_text("NEW\n");
+    frames(10);
+    type_text("DLOAD \"TEST\"\n");
+    frames(20);
+    type_text("RUN\n");
+    frames(20);
+    check(screen_has("99") && !screen_has("WHAT?"), "disk: overwritten program prints 99");
+    if (!screen_has("99")) dump_screen();
+
+    // Erase and confirm DLOAD rejects missing file.
+    type_text("ERASE \"TEST\"\n");
+    frames(20);
+    check(!screen_has("WHAT?"), "disk: BASIC ERASE deletes file");
+    type_text("DLOAD \"TEST\"\n");
+    frames(20);
+    check(screen_has("WHAT?"), "disk: DLOAD missing file prints WHAT?");
+
+    // Reject empty / overlong names.
+    boot();
+    type_text("DSAVE \"\"\n");
+    frames(10);
+    check(screen_has("WHAT?"), "disk: DSAVE rejects empty filename");
+    boot();
+    type_text("DSAVE \"TOOLONGNAME\"\n");
+    frames(10);
+    check(screen_has("WHAT?"), "disk: DSAVE rejects >8 char filename");
+}
+
 int main(int argc, char **argv) {
     if (argc > 2 && strcmp(argv[1], "--emit") == 0) {
         char path[512];
@@ -523,6 +615,9 @@ int main(int argc, char **argv) {
         gal_reset();
         snprintf(path, sizeof(path), "%s/conf_gfx.gtp", argv[2]);
         check(load_gtp(path), "emit: conf_gfx.gtp parses back");
+        gal_reset();
+        snprintf(path, sizeof(path), "%s/conf_disk.gtp", argv[2]);
+        check(load_gtp(path), "emit: conf_disk.gtp parses back");
         return failures ? 1 : 0;
     }
     printf("Galaksija 2.0 host tests\n");
@@ -537,6 +632,7 @@ int main(int argc, char **argv) {
     test_gfx_romc();
     test_basic_romc();
     test_basic_gfx();
+    test_disk();
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures,
            failures == 1 ? "" : "s");
     return failures ? 1 : 0;

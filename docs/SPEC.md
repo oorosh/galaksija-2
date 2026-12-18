@@ -153,15 +153,62 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
     arguments print `WHAT?`. `duration = 0` mutes immediately.
   - Galaksija 1 ROM B `OUT port,value` still drives the chip directly.
 
-### 4. Storage / loading software (needs hardware interface)
+### 4. Storage — Galaksija 2.0 flash disk (implemented in emulator)
 
-- Original cassette interface remains for Galaksija 1 compatibility.
-- For Galaksija 2.0, define a real storage standard (e.g. **Galaksija 2.0
-  instant-cassette flash disk**: 512 KB SPI flash/EEPROM on defined I/O ports
-  with ROM routines for `SAVE`/`OLD`/`DIR`/`ERASE`). Real hardware builders
-  implement the same chip/ports.
-- Emulator `Load .GTP` host injection is a development shortcut; the same
-  programs must be loadable via the spec storage interface/ROM commands.
+- Original cassette interface (`SAVE`/`OLD` in ROM A) remains completely
+  unchanged for Galaksija 1 compatibility.
+- **Controller:** byte-writable flash/EEPROM-equivalent storage disk behind
+  five contiguous I/O ports (`0x84–0x88`, next to `0x80` colour and `0x82`
+  ROM C overlay). Real hardware implements this with a 74-series address
+  decoder, sector/offset counters and a parallel EEPROM (28C-class) or
+  buffered SPI flash chip.
+- **Ports:**
+  - `0x84` **`DISK_DATA` (R/W):** reads or writes one byte at the current
+    `(sector, offset)` and auto-increments `offset` (`255→0` advances
+    `sector`). Access past the last sector sets the error bit and returns
+    `0xFF` on read (writes ignored).
+  - `0x85` **`DISK_OFFSET` (R/W):** byte offset `0–255` within the current
+    sector.
+  - `0x86` **`DISK_SEC_L` (R/W):** sector number low byte (bits `0–7`).
+  - `0x87` **`DISK_SEC_H` (R/W):** sector number high byte (bits `8–10`,
+    addressing up to 2,048 × 256-byte sectors = 512 KB).
+  - `0x88` **`DISK_CTRL` (W command / R status):**
+    - **Read status:** bit 0 = present/ready (`1`), bit 1 = writable (`1`),
+      bit 2 = busy (`0`), bit 3 = error (`1` on out-of-range access or
+      unknown command), bits 4–7 = capacity code (`0` = 64 KB / 256 sectors,
+      `1` = 128 KB, `2` = 256 KB, `3` = 512 KB).
+    - **Write command:** `0x00` = reset pointer (`sector=0, offset=0`) and
+      clear error; `0x01` = erase current sector (fill 256 bytes with `0xFF`,
+      reset `offset=0`); `0x02` = commit/sync pending writes to non-volatile
+      storage (no-op in RAM; flushes flash/EEPROM on hardware). Any other
+      command sets status bit 3.
+- **Reset behaviour:** `sector = 0`, `offset = 0`, `error = 0`. Disk contents
+  are **preserved across CPU resets** (formatted to `0xFF` only on blank
+  initialisation or explicit format).
+- **Reference backing size:** 64 KB (256 × 256-byte sectors, capacity code
+  `0`) in `emu.c` (portable C, fits comfortably in RP2040 SRAM). The
+  protocol supports up to 512 KB without port changes.
+- **On-disk flat directory format (sectors 0–1, 512 bytes):**
+  - 32 entries × 16 bytes each:
+    - `+0..7`: filename, 1–8 uppercase ASCII chars, space-padded (`0x20`).
+      `0x00` or `0xFF` at `+0` marks an empty slot.
+    - `+8`: flags (`0x01` = active BASIC program; `0x00`/`0xFF` = deleted/free).
+    - `+9`: reserved (`0x00`).
+    - `+10..11`: load address, uint16 LE (`0x2C36` for BASIC programs).
+    - `+12..13`: length in bytes, uint16 LE.
+    - `+14..15`: first data sector, uint16 LE (`>= 2`).
+  - **Data area:** sectors `2+`, contiguous next-fit allocation.
+- **BASIC 2.0 commands (ROM C, see §6):**
+  - `DSAVE "NAME"` — saves BASIC program `0x2C36..(0x2C38)` to flash disk
+    (replacing any existing entry with the same name).
+  - `DLOAD "NAME"` — loads named BASIC program into `0x2C36..` after
+    checking `len <= (RAMTOP - 0x2C36)`.
+  - `DIR` — lists active files and their byte sizes.
+  - `ERASE "NAME"` — deletes the matching entry.
+  - Invalid/missing names, full disk or oversized files print `WHAT?`.
+  - These use `D`-prefixed save/load names so original cassette `SAVE`/`OLD`
+    stay untouched.
+- Emulator `Load .GTP` host injection remains a development shortcut only.
 
 ### 5. Keyboard / input
 
@@ -195,7 +242,9 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
   a match produces `0x2000 | (page<<8) | offset`, remapped by the dispatcher
   to **`0x8000 + page*0x400 + offset`** (hence `SOUND` page 1 → `0x8400`,
   `PLAY` page 2 → `0x8800`, `COLOR` page 4 → `0x9000`, `PLOT` page 5 →
-  `0x9400`, `LINE` page 6 → `0x9800`, `CIRCLE` page 7 → `0x9C00`). Unmatched
+  `0x9400`, `LINE` page 6 → `0x9800`, `CIRCLE` page 7 → `0x9C00`, and
+  storage stubs in page 1: `DSAVE` `0x8420`, `DLOAD` `0x8424`, `DIR`
+  `0x8428`, `ERASE` `0x842C`). Unmatched
   words fall through to ROM B's original table/link at `0x100F`, and the
   no-match sentinel `0x075B` returns the unchanged `WHAT?`. RAM link `0x2BA9`
   is also the documented hook for future ROM C commands; fixed tables are
@@ -224,8 +273,11 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
   - All graphics commands validate integer arguments and print `WHAT?` on
     error while returning cleanly to BASIC (DE text pointer and IX arithmetic
     stack pointer preserved across `RST $30`).
-- **Still to add in ROM C:** flash-disk storage commands once their storage
-  contract (§4) is defined; ROM C has room within its 8 KB budget.
+  - `DSAVE "NAME"`, `DLOAD "NAME"`, `DIR`, `ERASE "NAME"` — flash-disk
+    storage commands (§4). Entry stubs at `0x8420` (`DSAVE`), `0x8424`
+    (`DLOAD`), `0x8428` (`DIR`), `0x842C` (`ERASE`).
+- **ROM C budget:** all current extensions fit inside the 8 KB EPROM with
+  space remaining for future commands.
 
 ## Feature freeze checklist
 
@@ -233,7 +285,7 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - [x] Put the Jadran 16 palette in the spec and ROM/hardware docs
 - [x] Remove boot animation; emulator and real hardware boot straight to `@'READY`
 - [x] Define YM2149 ports/clock, implement emulation + BASIC `SOUND`/`PLAY` in ROM C, conformance tone ROM in tests
-- [ ] Define flash-disk storage ports/ROM API and implement in emulator
-- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (SOUND/PLAY/COLOR/PLOT/LINE/CIRCLE implemented; storage commands remain)
+- [x] Define flash-disk storage ports/ROM API and implement in emulator
+- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`DSAVE`/`DLOAD`/`DIR`/`ERASE`)
 - [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
-- [x] Add 2.0 conformance programs (colour, sound, ROM C graphics; storage/keyboard conformance ships with those features)
+- [x] Add 2.0 conformance programs (colour, sound, ROM C graphics, flash disk storage)
