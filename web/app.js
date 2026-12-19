@@ -4,6 +4,8 @@ const SYNC0 = 0xA5, SYNC1 = 0x5A;
 const CMD_KEY = 0x01, CMD_RESET = 0x02;
 const CMD_WRITE_MEM = 0x04, CMD_WARM_START = 0x05;
 const RSP_SCREEN = 0x81, RSP_VIDEO = 0x82, RSP_ACK = 0x83, RSP_AUDIO = 0x84;
+const RSP_BITMAP = 0x85;
+const BITMAP_SIZE = 6656;
 const SCREEN_W = 256, SCREEN_H = 208;
 const GW = 8, GH = 13, COLS = 32, ROWS = 16;
 
@@ -23,9 +25,11 @@ const screen = new Uint8Array(512);
 const attrs = new Uint8Array(512);
 const attrs2 = new Uint8Array(512);
 const attrs3 = new Uint8Array(512);
+const bitmap = new Uint8Array(BITMAP_SIZE);
 let colorMode = false;
 let colorExt = false;
 let colorHalf = false;
+let hiRes = false;
 let dirty = true;
 let port = null, reader = null, writer = null;
 let connected = false;
@@ -220,7 +224,40 @@ function glyphIndex(c) {
 const GLYPH_LUT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) GLYPH_LUT[i] = glyphIndex(i);
 
+function renderBitmap() {
+  const out = img32;
+  const cm = colorMode;
+  for (let y = 0; y < SCREEN_H; y++) {
+    const cellRow = ((y / GH) | 0) * COLS;
+    const rowByte = y * 32;
+    let p = y * SCREEN_W;
+    for (let col = 0; col < COLS; col++) {
+      const bits = bitmap[rowByte + col];
+      let fg = MONO_FG32, bg = MONO_BG32;
+      if (cm) {
+        const attr = attrs[cellRow + col];
+        fg = PALETTE32[attr & 0x0F];
+        bg = PALETTE32[(attr >> 4) & 0x0F];
+      }
+      out[p] = (bits & 0x80) ? fg : bg;
+      out[p + 1] = (bits & 0x40) ? fg : bg;
+      out[p + 2] = (bits & 0x20) ? fg : bg;
+      out[p + 3] = (bits & 0x10) ? fg : bg;
+      out[p + 4] = (bits & 0x08) ? fg : bg;
+      out[p + 5] = (bits & 0x04) ? fg : bg;
+      out[p + 6] = (bits & 0x02) ? fg : bg;
+      out[p + 7] = (bits & 0x01) ? fg : bg;
+      p += 8;
+    }
+  }
+}
+
 function render() {
+  if (hiRes) {
+    renderBitmap();
+    ctx.putImageData(img, 0, 0);
+    return;
+  }
   if (!font) return;
   const cm = colorMode;
   const ce = cm && colorExt;
@@ -480,7 +517,7 @@ async function readLoop() {
 }
 
 let rxState = 0, rxType = 0, rxLen = 0, rxPos = 0, rxSum = 0;
-const rxBuf = new Uint8Array(2049);
+const rxBuf = new Uint8Array(BITMAP_SIZE);
 const rxScreen = rxBuf.subarray(0, 512);
 const rxAttrs = rxBuf.subarray(512, 1024);
 const rxAttrs2 = rxBuf.subarray(1024, 1536);
@@ -534,6 +571,7 @@ function rxByte(b) {
         colorMode = (flags & 1) !== 0;
         colorExt = (flags & 2) !== 0;
         colorHalf = (flags & 4) !== 0;
+        hiRes = (flags & 8) !== 0;
         if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
         dirty = true;
       } else if (b === rxSum && rxType === RSP_SCREEN && rxLen === 512) {
@@ -541,7 +579,11 @@ function rxByte(b) {
         colorMode = false;
         colorExt = false;
         colorHalf = false;
+        hiRes = false;
         if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
+        dirty = true;
+      } else if (b === rxSum && rxType === RSP_BITMAP && rxLen === BITMAP_SIZE) {
+        bitmap.set(rxBuf);
         dirty = true;
       } else if (b === rxSum && rxType === RSP_ACK && rxLen === 1) {
         if (ackResolve) { const fn = ackResolve; ackResolve = null; fn(); }

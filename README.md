@@ -52,10 +52,11 @@ running unchanged by default):
 
 - **I/O port `0x80`**: bit 0 = colour mode enable (reset default `1`), bit 1
   = 3-band foreground mode (reset default `0`), bit 2 = right-half foreground
-  override (reset default `0`). Bit 0 off gives legacy mono; bit 1 on gives
-  tricolour cells (top/middle/bottom glyph pixel bands); bit 2 splits each cell
-  left/right using the tertiary plane. Old Galaksija 1 software never touches
-  this port or the attribute RAM, so it runs unchanged.
+  override (reset default `0`), bit 3 = hi-res bitmap mode (reset default `0`).
+  Bit 0 off gives legacy mono; bit 1 on gives tricolour cells
+  (top/middle/bottom glyph pixel bands); bit 2 splits each cell left/right
+  using the tertiary plane; bit 3 displays the 256×208 bitmap. Old Galaksija 1
+  software never touches this port or the attribute RAM, so it runs unchanged.
 - **Colour attribute RAM `0xE000-0xE5FF`** (normative aperture): three
   512-byte planes, one entry per
   32x16 character cell. Primary `0xE000-0xE1FF` = `(bg << 4) | fg_top`,
@@ -75,17 +76,23 @@ running unchanged by default):
   Paper on void = 17.8:1; bright colours 9-15 are 6.1-13.5:1 on void;
   paper on normal colours 1-5 is 4.3-7.3:1 for readable inverse cells.
   Default attribute at reset is `0x0F` (paper white on void).
+- **Hi-res bitmap RAM `0xE600-0xFFFF`** (normative video aperture): 6,656
+  bytes, 32 bytes per row × 208 rows, MSB = leftmost pixel (`1` foreground,
+  `0` background), reset `0x00`; pixels take the primary attribute cell's
+  `(bg, fg)` colours in bitmap mode.
 - **Video frame `0x82`**: 512 chars + 512 primary + 512 secondary + 512
   tertiary attributes + 1 flags byte (bit 0 = colour, bit 1 = 3-band fg,
-  bit 2 = right-half override). Browser renders both mono and colour modes.
+  bit 2 = right-half override, bit 3 = bitmap mode). Browser renders both mono
+  and colour modes plus the hi-res bitmap (`0x85` frame, 6,656 bytes when
+  changed in bitmap mode).
 - Galaksija 2.0 BASIC commands (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) and Z80
-  programs write the extension's mode/attributes directly through port `0x80`
-  and the attribute RAM aperture.
+  programs write the extension's mode/attributes/bitmap directly through port
+  `0x80` and `0xE000-0xFFFF`.
 
-YM2149 sound, colour, ROM C `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE` and
-flash-disk storage (`DSAVE`/`DLOAD`/`DIR`/`ERASE`, persisted across power
-cycles in the RP2040's flash) are implemented (see above). Still planned:
-hi-res/bitmap mode.
+YM2149 sound, colour, hi-res bitmap, ROM C `SOUND`/`PLAY`/`COLOR`/`PLOT`/
+`LINE`/`CIRCLE` and flash-disk storage (`DSAVE`/`DLOAD`/`DIR`/`ERASE`,
+persisted across power cycles in the RP2040's flash) are implemented (see
+above). All documented v1 requirements (R1–R13) are complete.
 
 ## Flash the RP2040-Zero
 
@@ -290,10 +297,11 @@ The suite also covers ROM C: mapping at `0x8000`, the port `0x82` boot
 overlay, graphics keyword/handler tables, and BASIC `SOUND`/`PLAY` registers
 /audio plus `COLOR`/`PLOT`/`LINE`/`CIRCLE` drawing. The script emits four Z80
 conformance programs as `.gtp` files (`conf_colour.gtp`, `conf_sound.gtp`,
-`conf_romc.gtp`, `conf_gfx.gtp`). Copy one to the `GALAKSIJA2` drive, load it
-with **Load .GTP**, then type `A=USR(12288)` (colour), `A=USR(12544)` (sound),
-`A=USR(12800)` (ROM C) or `A=USR(13056)` (ROM C graphics) to run the same
-test on real hardware.
+`conf_romc.gtp`, `conf_gfx.gtp`, `conf_disk.gtp`, `conf_bitmap.gtp`). Copy one
+to the `GALAKSIJA2` drive, load it with **Load .GTP**, then type
+`A=USR(12288)` (colour), `A=USR(12544)` (sound), `A=USR(12800)` (ROM C),
+`A=USR(13056)` (ROM C graphics), `A=USR(13312)` (flash disk) or
+`A=USR(13568)` (hi-res bitmap) to run the same test on real hardware.
 
 ## Rebuild
 
@@ -324,6 +332,9 @@ Frames: `A5 5A type len_lo len_hi payload... checksum`
 - `0x82 VIDEO` (2049 bytes) RP2040 → PC: 512 chars (`0x2800..0x29FF`),
   512 primary attributes (`0xE000..0xE1FF`), 512 secondary attributes
   (`0xE200..0xE3FF`), 512 tertiary attributes (`0xE400..0xE5FF`), 1 flags byte
-  (bit 0 = colour mode, bit 1 = 3-band fg, bit 2 = right-half override)
+  (bit 0 = colour mode, bit 1 = 3-band fg, bit 2 = right-half override,
+  bit 3 = hi-res bitmap mode)
 - `0x83 ACK` (1 byte, 0 = ok) RP2040 → PC after each memory write
 - `0x84 AUDIO` (even length) RP2040 → PC: signed 16-bit LE mono PCM, 22050 Hz
+- `0x85 BITMAP` (6656 bytes) RP2040 → PC: hi-res bitmap RAM (sent when bitmap
+  mode is active and bitmap RAM changed)

@@ -57,14 +57,15 @@ fits a period-realistic **16 KB total SRAM** (`0x2800-0x67FF`): the unchanged
 6 KB Galaksija 1 base at `0x2800-0x3FFF` plus 10 KB in the original expansion
 area at `0x4000-0x67FF`. Period parts: two 8K×8 SRAMs (6264-class) or one
 32K×8 SRAM (62256-class) using half the chip; no larger memory expansion is
-part of the 2.0 spec. Addresses `0x6800-0xDFFF` are unpopulated except for the
-colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
+part of the 2.0 spec. Addresses `0x6800-0xDFFF` are unpopulated. `0xE000-0xFFFF`
+is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
+`0xE000-0xE5FF` plus 6,656 bytes of hi-res bitmap RAM at `0xE600-0xFFFF`.
 
 ## Galaksija 2.0 extensions (decided and implemented)
 
 ### 1. Colour mode (implemented in emulator)
 
-- **Mode port `0x80`** (write-only latch, reset value `1`):
+- **Mode port `0x80`** (write latch, reset value `1`; reads return bits 0–3):
   - bit 0 = colour enable. Clear for legacy mono rendering.
   - bit 1 = **3-band foreground mode** ("tricolour cells"). Reset `0` so
     legacy 2.0 colour software is unchanged. Valid together with bit 0 = 1.
@@ -72,6 +73,7 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
     bit 0 = 1), glyph pixel columns 4–7 (the right 4 px block column) use the
     foreground colour from the tertiary attribute plane instead of the band
     colour; columns 0–3 keep the bit 1 band colour (or `fg_top` if bit 1 = 0).
+  - bit 3 = **hi-res bitmap mode** (see §7). Reset `0`.
 - **Palette**: fixed 16-colour "Jadran 16":
   `0 000A0D12, 1 1F4E9E, 2 A83232, 3 7D3C98, 4 2F7D4F, 5 1B7F8C, 6 B8861B,`
   `7 B8B0A0, 8 4A5362, 9 5B8CFF, 10 FF6B63, 11 D58AFF, 12 5FD98A,`
@@ -95,16 +97,17 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - **Attribute access address (decided):** the three attribute planes live at
   `0xE000-0xE5FF` as ordinary memory; this is the normative aperture, not a
   provisional window. The 2.0 machine has 16 KB SRAM at `0x2800-0x67FF`, so
-  nothing else maps into `0xE000-0xE5FF` and attribute access needs no I/O
-  cycles. Real hardware decodes `0xE000-0xE5FF` on the video board (three
-  512-byte RAMs/latches behind the address decoder); if a builder fits more
-  than the spec RAM, the RAM chip-select must exclude `0xE000-0xE5FF` so the
-  aperture is collision-free by definition. A 54 KB Galaksija 1 memory
-  expansion is not part of the Galaksija 2.0 configuration. The proposed
-  port aperture (`0x81/0x82/0x83`) is rejected: it would slow every attribute
-  write and force rewriting the existing 2.0 software for no gain on the
-  spec machine. Software uses the documented plane addresses
-  (`0xE000`/`0xE200`/`0xE400`).
+  nothing else maps into `0xE000-0xFFFF` and attribute/bitmap access needs no
+  I/O cycles. Real hardware decodes `0xE000-0xFFFF` on the video board (one
+  6264-class 8 KB SRAM, or three 512-byte attribute RAMs plus the bitmap RAM,
+  behind the address decoder); if a builder fits more than the spec RAM, the
+  RAM chip-select must exclude `0xE000-0xFFFF` so the aperture is
+  collision-free by definition. A 54 KB Galaksija 1 memory expansion is not
+  part of the Galaksija 2.0 configuration. The proposed port aperture
+  (`0x81/0x82/0x83`) is rejected: it would slow every attribute write and
+  force rewriting the existing 2.0 software for no gain on the spec machine.
+  Software uses the documented plane addresses
+  (`0xE000`/`0xE200`/`0xE400`) and bitmap base `0xE600`.
 
 ### 2. No boot animation (removed)
 
@@ -281,6 +284,32 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - **ROM C budget:** all current extensions fit inside the 8 KB EPROM with
   space remaining for future commands.
 
+### 7. Hi-res bitmap mode (implemented in emulator)
+
+- **Control:** port `0x80` bit 3 = bitmap mode enable (reset `0`). While set,
+  the 256×208 active display is fetched from bitmap RAM instead of character
+  cells and block graphics. Bit 0 still selects colour vs monochrome
+  rendering; bits 1 (3-band) and 2 (right-half) are ignored in bitmap mode.
+  The character screen RAM at `0x2800-0x29FF` stays readable/writable but is
+  not displayed until bit 3 is cleared.
+- **Bitmap RAM:** 6,656 bytes at `0xE600-0xFFFF` (ordinary memory, R/W):
+  32 bytes per row × 208 rows, row-major, top-to-bottom. Pixel `(x, y)`
+  (`x = 0..255`, `y = 0..207`) lives at `0xE600 + y*32 + (x >> 3)`, bit
+  `7 - (x & 7)`; `1` = foreground, `0` = background. Reset fills bitmap RAM
+  with `0x00` (all background).
+- **Colour:** the primary attribute plane at `0xE000-0xE1FF` keeps one byte
+  per 8×13 cell (cell column `x >> 3`, cell row `y / 13`):
+  `attr = (bg << 4) | fg`; bitmap pixels use `fg` for `1` and `bg` for `0`
+  from the "Jadran 16" palette when bit 0 = 1. With bit 0 = 0 the legacy
+  monochrome foreground/background colours are used. Secondary/tertiary
+  attribute planes are unused in bitmap mode.
+- **Timing:** same 50 Hz frame, 256×208 active pixels, 8×13 cell attribute
+  grid; a period implementation can clock a shift register from the video
+  board's 8 KB SRAM (≈5.33 MHz pixel clock) concurrently with Z80 access.
+- **Emulator transport:** `RSP_VIDEO 0x82` flags bit 3 mirrors port bit 3;
+  bitmap RAM is streamed in `RSP_BITMAP 0x85` (6,656 bytes) whenever it
+  changes while bitmap mode is active (transport only, not hardware).
+
 ## Feature freeze checklist
 
 - [x] Keep colour attribute planes at `0xE000-0xE5FF` as the normative memory aperture (16 KB spec RAM ends at `0x67FF`)
@@ -290,4 +319,5 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
 - [x] Define flash-disk storage ports/ROM API and implement in emulator
 - [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`DSAVE`/`DLOAD`/`DIR`/`ERASE`)
 - [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
-- [x] Add 2.0 conformance programs (colour, sound, ROM C graphics, flash disk storage)
+- [x] Add 2.0 conformance programs (colour, sound, ROM C graphics, flash disk storage, hi-res bitmap)
+- [x] Extend video aperture `0xE000-0xFFFF` with 6,656-byte hi-res bitmap RAM and port `0x80` bit 3 mode

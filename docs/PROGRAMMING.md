@@ -13,20 +13,21 @@ hardware-visible feature.
   assembler/disassembler, cassette routines.
 - **Original memory map and timing** (Z80A @ 3.072 MHz, 50 Hz IRQ).
 - **Colour mode** (2.0 extension, enabled by default).
+- **Hi-res bitmap mode** (2.0 extension, port `0x80` bit 3): 256×208 1-bpp
+  bitmap at `0xE600–0xFFFF`, coloured per 8×13 cell by primary attributes.
 - **Sound**: YM2149 PSG at 3.072 MHz (3 tone channels, noise, envelope);
   host playback via USB WebAudio; ROM B `OUT` commands and BASIC 2.0
   `SOUND`/`PLAY` commands (ROM C).
 - **ROM C / BASIC 2.0 extension**: 8 KB EPROM at `0x8000–0x9FFF`, boot
   overlay on port `0x82`, command link hooked at `0x2BA9`; provides `SOUND`,
   `PLAY`, `COLOR`, `PLOT`, `LINE` and `CIRCLE` (64×48 block graphics).
+- **Flash-disk storage**: ports `0x84–0x88` and BASIC 2.0 `DSAVE`/`DLOAD`/
+  `DIR`/`ERASE` (64 KB reference disk; persists across power cycles on the
+  RP2040 board).
 - 50 Hz frame timing (61440 T-states per frame).
 
-Not implemented yet (do not rely on these from programs):
-- 2.0 flash-disk storage API (`SAVE`/`OLD` on flash) — original cassette
-  routines exist, and browser **Load .GTP** injects programs via the emulator
-  transport only
-- flash-disk BASIC commands (`SAVE`/`OLD`/`DIR`/`ERASE` on the 2.0 flash disk)
-- Hi-res/bitmap video mode
+All documented v1 requirements (R1–R13) are implemented; see §7 for the API
+summary.
 
 ---
 
@@ -42,6 +43,7 @@ Not implemented yet (do not rely on these from programs):
 | `0x4000–0x67FF` | Galaksija 2.0 extra RAM: 16 KB total SRAM at `0x2800–0x67FF` |
 | `0x8000–0x9FFF` | ROM C, 8 KB Galaksija 2.0 extension EPROM (BASIC 2.0 commands) |
 | `0xE000–0xE5FF` | colour attribute RAM, 3 planes (see §4) |
+| `0xE600–0xFFFF` | hi-res bitmap RAM, 6,656 bytes (32 bytes/row × 208 rows, see §4) |
 
 **Port `0x82` (boot overlay latch, reset bit 0 = 1):** while bit 0 is set,
 reads at `0x0000–0x0FFF` come from ROM C's first 4 KB instead of ROM A.
@@ -99,6 +101,8 @@ Shifted digits/symbol keys are handled by ROM A.
   - bit 2 = **right-half foreground override**, reset 0. When set, glyph
     pixel columns 4–7 use the tertiary attribute plane; columns 0–3 keep the
     band colour. Use `7` for colour + 3-band + right-half split.
+  - bit 3 = **hi-res bitmap mode**, reset 0. Use `9` for colour bitmap (or
+    `1` for mono bitmap). Reading port `0x80` returns bits 0–3.
 - **Primary attributes**: 512 bytes, one per 8×13 character cell, row-major
   32×16: `attr = (background << 4) | fg_top`, nibbles are palette 0–15.
   Reset to `0x0F` (paper white on void).
@@ -118,6 +122,30 @@ Shifted digits/symbol keys are handled by ROM A.
   two cells.
 - Attributes are always present; original Galaksija 1 software simply never
   touches them, so it displays in the default paper-white-on-void colour look.
+
+### Hi-res bitmap mode (port `0x80` bit 3)
+
+- Set port `0x80` bit 3 to display a **256×208 1-bpp bitmap** instead of the
+  character/block screen. Bit 0 still selects colour vs mono; bits 1–2
+  (3-band/right-half) are ignored in bitmap mode. Reset = off (`0`).
+- **Bitmap RAM** is ordinary R/W memory at **`0xE600–0xFFFF`** (6,656 bytes):
+  32 bytes per row × 208 rows, top-to-bottom. Pixel `(x, y)` (`x` 0–255,
+  `y` 0–207) is at `0xE600 + y*32 + (x >> 3)`, bit `7 - (x & 7)`;
+  `1` = foreground, `0` = background. Reset fills it with `0x00`.
+- **Colour** comes from the primary attribute plane per 8×13 cell
+  (`cell col = x >> 3`, `cell row = y / 13`): `fg = attr & 15`,
+  `bg = (attr >> 4) & 15` from the Jadran 16 palette. With bit 0 = 0 the
+  legacy monochrome colours are used. Secondary/tertiary planes are ignored
+  in bitmap mode. Character screen RAM `0x2800–0x29FF` remains readable and
+  writable but is not displayed until bit 3 is cleared.
+
+```asm
+; colour hi-res bitmap; paint left 4 pixels of row 0 foreground
+        ld      a,9
+        out     (0x80),a       ; colour + hi-res bitmap mode
+        ld      hl,0xE600
+        ld      (hl),0xF0      ; row 0, pixels x=0..3 on, x=4..7 off
+```
 
 ### Jadran 16 palette (fixed hardware palette)
 
@@ -329,7 +357,9 @@ protocol addresses up to 512 KB / 2,048 sectors). Original cassette `SAVE` and
 
 Sectors 0–1 hold a 32-entry flat directory (16 bytes/entry: 8-byte uppercase
 space-padded name, flags `0x01`, reserved, load address LE `0x2C36`, length LE,
-start sector LE). Disk contents survive CPU resets.
+start sector LE). Disk contents survive CPU resets and power cycles (on the
+RP2040 board, `0x02` commit writes dirty 4 KB blocks to the last 64 KB of
+flash and the image is loaded at boot; host builds keep it in RAM).
 
 ```basic
 10 PRINT "HELLO"
@@ -388,18 +418,18 @@ Before calling a program/firmware change done, verify:
 
 ---
 
-## 7. Planned programming APIs (not implemented yet)
+## 7. Implementation status
 
-When these land, this guide will be updated with exact registers and helper
-addresses:
-- **Storage**: Galaksija 2.0 flash disk ports and ROM routines
-  (`SAVE`/`OLD`/`DIR`/`ERASE`), alongside original cassette support.
+All documented v1 requirements (R1–R13) are implemented:
+- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+  (ROM C `0x9000`–`0x9C00`) — see §5 and §6.
+- Flash-disk ports `0x84–0x88` and `DSAVE`/`DLOAD`/`DIR`/`ERASE` — see §6.
+- Hi-res bitmap mode via port `0x80` bit 3 and bitmap RAM
+  `0xE600–0xFFFF` — see §4.
+- The video aperture is final at `0xE000–0xFFFF` (colour attributes +
+  bitmap RAM).
 
-`SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
-(ROM C `0x9000`–`0x9C00`) are implemented (see §5 and §6); the colour
-attribute aperture is final at `0xE000–0xE5FF` (see §4).
-
-Follow `docs/SPEC.md` and `AGENTS.md` when implementing these: specify the
+Future extensions follow `docs/SPEC.md` and `AGENTS.md`: specify the
 hardware-visible interface first, implement it in the emulator core, and add a
 Z80 conformance test.
 

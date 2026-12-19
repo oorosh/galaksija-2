@@ -33,21 +33,27 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   memory, ROM calls, sound chip registers, storage API). Host-side effects
   cannot be the only implementation.
 - **R6 — Collision-free extensions.** New ports/memory/banks must not collide
-  with the Galaksija 2.0 machine's address map. The 1.5 KB of colour attribute
-  RAM (primary/secondary/tertiary planes) is mapped at `0xE000-0xE5FF` and is
-  the **normative** aperture: the 2.0 machine has 16 KB SRAM at
-  `0x2800-0x67FF`, so the range is free, and hardware decoding the video board
-  there must exclude it from RAM chip-select on any larger memory fit. The
-  original 54 KB Galaksija 1 expansion is not part of the 2.0 configuration.
+  with the Galaksija 2.0 machine's address map. The video board's 8 KB SRAM
+  aperture at `0xE000-0xFFFF` holds the 1.5 KB colour attribute RAM
+  (primary/secondary/tertiary planes at `0xE000-0xE5FF`) and the 6,656-byte
+  hi-res bitmap RAM (`0xE600-0xFFFF`); this is the **normative** aperture.
+  The 2.0 machine has 16 KB SRAM at `0x2800-0x67FF`, so the range is free,
+  and hardware decoding the video board there must exclude it from RAM
+  chip-select on any larger memory fit. The original 54 KB Galaksija 1
+  expansion is not part of the 2.0 configuration.
 - **R7 — Video/colour contract.** Original mono 32×16 text / 64×48 block mode
   is preserved. Galaksija 2.0 colour mode is controlled by port `0x80` bit 0
   (colour enable, reset default `1`), bit 1 (3-band foreground mode, reset
-  default `0`) and bit 2 (right-half foreground override, reset default `0`).
+  default `0`), bit 2 (right-half foreground override, reset default `0`) and
+  bit 3 (hi-res bitmap mode, reset default `0`; reads return bits 0–3).
   Primary attributes use 512 bytes `(bg << 4) | fg_top` (reset `0x0F`);
   secondary plane uses 512 bytes `(fg_bottom << 4) | fg_middle` (reset `0xFF`),
   selecting glyph pixel rows 0–3 / 4–8 / 9–12 when bit 1 is set; tertiary plane
   uses 512 bytes low nibble = right-half foreground (reset `0x0F`), overriding
-  glyph pixel columns 4–7 when bit 2 is set. Uses the fixed 16-colour "Jadran
+  glyph pixel columns 4–7 when bit 2 is set. Hi-res bitmap mode displays a
+  256×208 1-bpp bitmap in 6,656 bytes at `0xE600-0xFFFF` (32 bytes/row,
+  MSB = leftmost pixel, reset all `0x00`), coloured by the primary attribute
+  cell `(bg, fg)` (bits 1–2 ignored). Uses the fixed 16-colour "Jadran
   16" palette documented in `SPEC.md`. Hardware DAC/TFT palette must match the
   emulator.
 - **R8 — Sound contract.** YM2149 (AY-3-8910-compatible register model) on
@@ -110,10 +116,11 @@ its own conformance program and keeps the suite green.
 
 Resolved: R6 (attribute aperture stays at `0xE000-0xE5FF`, normative), R8
 (YM2149 chip/ports, host PCM, BASIC `SOUND`/`PLAY` in ROM C, tone/noise
-conformance tests), R9 (flash-disk ports `0x84–0x88`, 64 KB reference disk,
+conformance tests), R7 (text/colour + 3-band/right-half + hi-res bitmap mode
+at `0xE600-0xFFFF`), R9 (flash-disk ports `0x84–0x88`, 64 KB reference disk,
 flat 32-entry directory, conformance test), R10 (no boot animation; boots
 straight to `@'READY`), R11 (ROM C at `0x8000-0x9FFF`, port `0x82` overlay,
 command link `0x2BA9`, `SOUND`/`PLAY`, colour/block graphics, and
 `DSAVE`/`DLOAD`/`DIR`/`ERASE`) and R13 (host regression suite plus Z80
-conformance programs for colour, sound, ROM C, ROM C graphics, and storage
-in `tests/`).
+conformance programs for colour, sound, ROM C, ROM C graphics, storage and
+hi-res bitmap in `tests/`).

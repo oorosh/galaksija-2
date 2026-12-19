@@ -79,13 +79,17 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   command). Original ROM A/B binaries stay untouched; running Z80 tests must
   not set port 0x82.
 - Colour mode: port `0x80` bit 0 = colour (reset `1`), bit 1 = 3-band fg
-  (reset `0`), bit 2 = right-half fg override (reset `0`). Primary attrs at
+  (reset `0`), bit 2 = right-half fg override (reset `0`), bit 3 = hi-res
+  bitmap mode (reset `0`); reads return bits 0-3. Primary attrs at
   `0xE000-0xE1FF`: `(bg<<4)|fg_top`, reset `0x0F`; secondary at
   `0xE200-0xE3FF`: `(fg_bottom<<4)|fg_middle`, reset `0xFF`; tertiary at
   `0xE400-0xE5FF`: low nibble = right-half (glyph columns 4-7) fg, reset
   `0x0F`. Bit 1 selects top/middle/bottom rows 0-3/4-8/9-12; bit 2 overrides
-  right-half columns. **Decided:** this `0xE000-0xE5FF` aperture is normative
-  (16 KB spec RAM ends at `0x67FF`); no port aperture, do not migrate it.
+  right-half columns. Hi-res bitmap RAM `0xE600-0xFFFF` (6656 bytes, 32
+  bytes/row × 208 rows, MSB leftmost pixel, reset `0x00`) uses primary attr
+  cell `(bg,fg)` when bit 3=1. **Decided:** this `0xE000-0xFFFF` video
+  aperture is normative (16 KB spec RAM ends at `0x67FF`); no port aperture,
+  do not migrate it.
 - **ROM A IRQ handler ends with `JP (IY)`**; IY is reserved (`0x00FD`) and must
   never be clobbered by Z80 hooks/programs running with interrupts enabled.
 - Warm start after loading memory = `PC = 0x0317`. Loaded programs still need
@@ -101,9 +105,11 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   `0x04 WRITE_MEM` `[addr_lo,addr_hi,data≤1024]` (ACKed),
   `0x05 WARM_START` (ACKed).
 - dev→PC: `0x81 SCREEN` (512 legacy), `0x82 VIDEO` (2049 = 512 chars + 3×512
-  attr planes + flags bit0 colour/bit1 3-band/bit2 right-half fg), `0x83 ACK`
-  (1 byte), `0x84 AUDIO` (signed 16-bit LE mono PCM, 22050 Hz, up to 441
-  samples/frame). LED state follows CDC connection and `.GTP` loading.
+  attr planes + flags bit0 colour/bit1 3-band/bit2 right-half fg/bit3 bitmap),
+  `0x83 ACK` (1 byte), `0x84 AUDIO` (signed 16-bit LE mono PCM, 22050 Hz, up
+  to 441 samples/frame), `0x85 BITMAP` (6656 bytes hi-res bitmap RAM, sent
+  when bit3 active and bitmap changed). CDC TX buffer is 8192. LED state
+  follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
   (320 KiB FAT12, web app + `SOFTWARE/` 61 GTPs with LFN: 57 classics plus
   `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`, `FlappyBird2.gtp`;
@@ -126,10 +132,12 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   every `assets/software/*.gtp` file. Run it before every commit that touches
   `firmware/src/`.
 - The same script writes `conf_colour.gtp` / `conf_sound.gtp` /
-  `conf_romc.gtp` / `conf_gfx.gtp` (Z80 conformance programs) into the temp
-  build dir; copy one to the `GALAKSIJA2` drive, load it with **Load .GTP**,
-  then type `A=USR(12288)` (colour), `A=USR(12544)` (sound), `A=USR(12800)`
-  (ROM C) or `A=USR(13056)` (ROM C graphics) to run it on real hardware.
+  `conf_romc.gtp` / `conf_gfx.gtp` / `conf_disk.gtp` / `conf_bitmap.gtp`
+  (Z80 conformance programs) into the temp build dir; copy one to the
+  `GALAKSIJA2` drive, load it with **Load .GTP**, then type `A=USR(12288)`
+  (colour), `A=USR(12544)` (sound), `A=USR(12800)` (ROM C),
+  `A=USR(13056)` (ROM C graphics), `A=USR(13312)` (flash disk) or
+  `A=USR(13568)` (hi-res bitmap) to run it on real hardware.
 - Other checks: `fsck.fat -n assets/web.img`, `node --check web/app.js`,
   rebuild cleanly.
 - Useful hardware checks: `lsusb | grep 2e8a`, drive mounts `GALAKSIJA2`,

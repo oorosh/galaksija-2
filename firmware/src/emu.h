@@ -13,6 +13,7 @@
 //   I/O port 0x80: bit 0 = colour mode enable (0 = legacy mono view)
 //                  bit 1 = 3-band foreground attribute mode (tricolor text)
 //                  bit 2 = right-half foreground override (uses attr3 plane)
+//                  bit 3 = hi-res 256x208 bitmap mode (uses bitmap RAM)
 //   Memory 0xE000-0xE1FF: 512 primary colour attributes, one per 32x16 cell
 //     low nibble = top-band foreground 0..15, high nibble = background 0..15
 //   Memory 0xE200-0xE3FF: 512 secondary attributes (used when port bit 1 = 1)
@@ -21,11 +22,16 @@
 //   Memory 0xE400-0xE5FF: 512 tertiary attributes
 //     low nibble = foreground for glyph pixel columns 4-7 (right half) when
 //     port bit 2 = 1; high nibble reserved (0). Reset low nibble = 15.
+//   Memory 0xE600-0xFFFF: 6656-byte hi-res bitmap RAM, 32 bytes x 208 rows,
+//     MSB = leftmost pixel; uses primary attr cell colours when port bit 3 = 1.
+//     Reset all 0x00.
 //     Palette: standard 16-colour RGB (black, blue, red, magenta, green, cyan,
 //     yellow, light grey, then their bright variants).
 
 #define GAL_KEY_COUNT 54
 #define GAL_ATTR_COUNT 512
+#define GAL_BITMAP_BASE 0xE600u
+#define GAL_BITMAP_SIZE 6656u                 // 32 bytes x 208 rows
 #define GAL_DISK_SECTORS 256u
 #define GAL_DISK_SECTOR_SIZE 256u
 #define GAL_DISK_SIZE (GAL_DISK_SECTORS * GAL_DISK_SECTOR_SIZE)
@@ -40,9 +46,12 @@ const uint8_t *gal_screen(void);                    // 32 x 16 character buffer
 const uint8_t *gal_attrs(void);                     // 512 primary attribute bytes
 const uint8_t *gal_attrs2(void);                    // 512 secondary band bytes
 const uint8_t *gal_attrs3(void);                    // 512 right-half override bytes
-int gal_color_mode(void);                           // port 0x80 latch bits 0-2
+int gal_color_mode(void);                           // port 0x80 latch bits 0-3
 bool gal_video_dirty(void);                         // screen/attrs/mode changed
 void gal_clear_video_dirty(void);
+const uint8_t *gal_bitmap(void);                    // 6656-byte hi-res bitmap
+bool gal_bitmap_dirty(void);
+void gal_clear_bitmap_dirty(void);
 void gal_mem_write(uint16_t addr, uint8_t value);   // loader write (RAM/attrs)
 void gal_warm_start(void);                          // jump to BASIC warm start 0x0317
 void gal_disk_format(void);                         // erase flash disk to 0xFF

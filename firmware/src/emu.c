@@ -26,7 +26,8 @@ static uint8_t ram[0x4000];               // 0x2800..0x67FF (16 KB)
 static uint8_t attrs[GAL_ATTR_COUNT];     // 0xE000..0xE1FF (bg + top fg)
 static uint8_t attrs2[GAL_ATTR_COUNT];    // 0xE200..0xE3FF (mid/bottom fg)
 static uint8_t attrs3[GAL_ATTR_COUNT];    // 0xE400..0xE5FF (right-half fg)
-static uint8_t color_mode;                // port 0x80 latch bits 0-2
+static uint8_t bitmap[GAL_BITMAP_SIZE];   // 0xE600..0xFFFF hi-res bitmap RAM
+static uint8_t color_mode;                // port 0x80 latch bits 0-3
 static uint8_t romc_overlay;              // port 0x82 bit 0: ROM C at 0x0000
 static uint8_t disk[GAL_DISK_SIZE];       // 64 KB flash/EEPROM disk (R9)
 static uint16_t disk_sec;                 // current sector (0..2047)
@@ -36,6 +37,7 @@ static bool disk_inited;
 static uint16_t disk_dirty_blocks;        // dirty 4 KB flash blocks
 static bool disk_commit;                  // DISK_CTRL 0x02 requested
 static bool video_dirty;
+static bool bitmap_dirty;
 static z80 cpu;
 static uint32_t target_cycles;
 
@@ -78,6 +80,12 @@ static void init_pages(void) {
         write_pages[0xE2 + i] = NULL;
         write_pages[0xE4 + i] = NULL;
     }
+    // Hi-res bitmap 0xE600-0xFFFF (26 pages); writes go through gal_write for
+    // dirty tracking, reads are direct.
+    for (unsigned i = 0; i < GAL_BITMAP_SIZE / 256u; i++) {
+        read_pages[0xE6 + i] = bitmap + i * 256u;
+        write_pages[0xE6 + i] = NULL;
+    }
     for (unsigned i = 0; i < 32; i++) read_pages[0x80 + i] = GAL_ROM_C + i * 256u;
     map_rom_overlay();
 }
@@ -104,6 +112,10 @@ static void gal_write(void *user, uint16_t addr, uint8_t value) {
         uint16_t idx = off & (GAL_ATTR_COUNT - 1u);
         if (plane[idx] != value) video_dirty = true;
         plane[idx] = value;
+    } else if ((unsigned)(addr - GAL_BITMAP_BASE) < GAL_BITMAP_SIZE) {
+        uint16_t off = (uint16_t)(addr - GAL_BITMAP_BASE);
+        if (bitmap[off] != value) bitmap_dirty = true;
+        bitmap[off] = value;
     }
 }
 
@@ -135,8 +147,11 @@ static uint8_t gal_port_in(z80 *z, uint8_t port) {
 static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
     (void)z;
     if (port == IO_CTRL_PORT) {
-        uint8_t next = value & 7;
-        if (next != color_mode) video_dirty = true;
+        uint8_t next = value & 0x0F;
+        if (next != color_mode) {
+            video_dirty = true;
+            bitmap_dirty = true;
+        }
         color_mode = next;
     } else if (port == ROMC_CTRL_PORT) {
         uint8_t next = value & 1;
@@ -194,6 +209,7 @@ void gal_reset(void) {
     memset(attrs, 0x0F, sizeof(attrs));           // paper white on void
     memset(attrs2, 0xFF, sizeof(attrs2));         // default bands = white fg
     memset(attrs3, 0x0F, sizeof(attrs3));         // default right-half fg = 15
+    memset(bitmap, 0x00, sizeof(bitmap));         // hi-res bitmap = background
     // Galaksija 2.0 look by default: colour palette enabled, attributes all
     // default, 3-band and right-half override modes off (bits 1-2 = 0). Old
     // Galaksija 1 software never touches attrs/port 0x80, so it runs unchanged.
@@ -210,6 +226,7 @@ void gal_reset(void) {
     disk_off = 0;
     disk_err = 0;
     video_dirty = true;
+    bitmap_dirty = true;
     ay_reset();
 
     z80_init(&cpu);
@@ -255,6 +272,18 @@ bool gal_video_dirty(void) {
 
 void gal_clear_video_dirty(void) {
     video_dirty = false;
+}
+
+const uint8_t *gal_bitmap(void) {
+    return bitmap;
+}
+
+bool gal_bitmap_dirty(void) {
+    return bitmap_dirty;
+}
+
+void gal_clear_bitmap_dirty(void) {
+    bitmap_dirty = false;
 }
 
 void gal_mem_write(uint16_t addr, uint8_t value) {

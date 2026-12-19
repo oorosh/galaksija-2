@@ -158,6 +158,7 @@ static int load_gtp(const char *path) {
 #define CONF_ROMC_ADDR   0x3200
 #define CONF_GFX_ADDR    0x3300
 #define CONF_DISK_ADDR   0x3400
+#define CONF_BITMAP_ADDR 0x3500
 
 // Colour: port 0x80 = 7 (colour + 3-band + right half), one byte into each
 // attribute plane, then DI/HALT so it never returns to BASIC.
@@ -236,6 +237,16 @@ static const uint8_t conf_disk[] = {
     0xF3, 0x76, 0xAF, 0xD3, 0x80, 0xF3, 0x76,
 };
 
+// Hi-res bitmap: check 0xE600/0xFFFF bitmap RAM R/W, enable bitmap+colour via
+// port 0x80 = 0x09 and read it back; pass leaves mode 0x09, fail sets 0x01.
+static const uint8_t conf_bitmap[] = {
+    0x21, 0x00, 0xE6, 0x3E, 0xAA, 0x77, 0x7E, 0xFE, 0xAA, 0x20, 0x1D,
+    0x21, 0xFF, 0xFF, 0x3E, 0x55, 0x77, 0x7E, 0xFE, 0x55, 0x20, 0x12,
+    0x21, 0x00, 0xE0, 0x3E, 0x2F, 0x77, 0x3E, 0x09, 0xD3, 0x80, 0xDB,
+    0x80, 0xFE, 0x09, 0x20, 0x02, 0xF3, 0x76,
+    0x3E, 0x01, 0xD3, 0x80, 0xF3, 0x76,
+};
+
 static void load_code(uint16_t addr, const uint8_t *code, unsigned n) {
     for (unsigned i = 0; i < n; i++) gal_mem_write((uint16_t)(addr + i), code[i]);
 }
@@ -290,6 +301,10 @@ static void emit_all(const char *dir) {
     if (emit_gtp(path, "CONF DISK", CONF_DISK_ADDR, conf_disk,
                  sizeof(conf_disk)))
         printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_DISK_ADDR);
+    snprintf(path, sizeof(path), "%s/conf_bitmap.gtp", dir);
+    if (emit_gtp(path, "CONF BITMAP", CONF_BITMAP_ADDR, conf_bitmap,
+                 sizeof(conf_bitmap)))
+        printf("wrote %s - load it, then type A=USR(%u)\n", path, CONF_BITMAP_ADDR);
 }
 
 // --- tests ---------------------------------------------------------------
@@ -483,6 +498,21 @@ static void test_gfx_romc(void) {
     }
 }
 
+static void test_bitmap(void) {
+    boot();
+    load_code(CONF_BITMAP_ADDR, conf_bitmap, sizeof(conf_bitmap));
+    type_text("A=USR(13568)\n");             // 13568 = 0x3500
+    frames(20);
+    check(gal_color_mode() == 0x09,
+          "bitmap: port 0x80 bit 3 enables hi-res mode");
+    check(gal_bitmap()[0] == 0xAA,
+          "bitmap: RAM write/read at 0xE600");
+    check(gal_bitmap()[GAL_BITMAP_SIZE - 1] == 0x55,
+          "bitmap: RAM write/read at 0xFFFF");
+    check(gal_attrs()[0] == 0x2F,
+          "bitmap: primary attribute plane still writable");
+}
+
 static void test_basic_gfx(void) {
     boot();
     type_text("COLOR 2,14\n");
@@ -632,6 +662,9 @@ int main(int argc, char **argv) {
         gal_reset();
         snprintf(path, sizeof(path), "%s/conf_disk.gtp", argv[2]);
         check(load_gtp(path), "emit: conf_disk.gtp parses back");
+        gal_reset();
+        snprintf(path, sizeof(path), "%s/conf_bitmap.gtp", argv[2]);
+        check(load_gtp(path), "emit: conf_bitmap.gtp parses back");
         return failures ? 1 : 0;
     }
     printf("Galaksija 2.0 host tests\n");
@@ -644,6 +677,7 @@ int main(int argc, char **argv) {
     test_sound();
     test_romc();
     test_gfx_romc();
+    test_bitmap();
     test_basic_romc();
     test_basic_gfx();
     test_disk();

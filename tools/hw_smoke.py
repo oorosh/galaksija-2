@@ -6,7 +6,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = sys.argv[1] if len(sys.argv) > 1 else '/dev/ttyACM0'
 SYNC0, SYNC1 = 0xA5, 0x5A
 CMD_KEY, CMD_RESET, CMD_WRITE_MEM, CMD_WARM_START = 0x01, 0x02, 0x04, 0x05
-RSP_VIDEO, RSP_ACK, RSP_AUDIO = 0x82, 0x83, 0x84
+RSP_VIDEO, RSP_ACK, RSP_AUDIO, RSP_BITMAP = 0x82, 0x83, 0x84, 0x85
+BITMAP_SIZE = 6656
 
 def make_frame(typ, payload=b''):
     n = len(payload)
@@ -31,6 +32,8 @@ class Link:
         self.attrs = bytearray(512)
         self.attrs2 = bytearray(512)
         self.attrs3 = bytearray(512)
+        self.bitmap = bytearray(BITMAP_SIZE)
+        self.bitmap_frames = 0
         self.flags = 0
         self.video_frames = 0
         self.audio_frames = 0
@@ -62,12 +65,12 @@ class Link:
         elif st == 4:
             self.length |= b << 8; self.sum = (self.sum + b) & 0xFF
             self.pos = 0
-            if self.length > 4096:
+            if self.length > BITMAP_SIZE:
                 self.state = 0; return
             self.buf = bytearray()
             self.state = 5 if self.length else 6
         elif st == 5:
-            if len(self.buf) < 2049:
+            if len(self.buf) < BITMAP_SIZE:
                 self.buf.append(b)
             self.sum = (self.sum + b) & 0xFF
             self.pos += 1
@@ -88,6 +91,9 @@ class Link:
             self.attrs3[:] = p[1536:2048]
             self.flags = p[2048]
             self.video_frames += 1
+        elif t == RSP_BITMAP and len(p) == BITMAP_SIZE:
+            self.bitmap[:] = p
+            self.bitmap_frames += 1
         elif t == RSP_AUDIO and (len(p) & 1) == 0:
             self.audio_frames += 1
             if len(p):
@@ -224,7 +230,7 @@ def load_gtp(link, path):
 def ensure_conf_gtps():
     out = os.path.join(os.environ.get('TMPDIR') or '/tmp', 'galaksija2-tests')
     names = ['conf_colour.gtp', 'conf_sound.gtp', 'conf_romc.gtp',
-             'conf_gfx.gtp', 'conf_disk.gtp']
+             'conf_gfx.gtp', 'conf_disk.gtp', 'conf_bitmap.gtp']
     if not all(os.path.exists(os.path.join(out, n)) for n in names):
         print('emitting conformance .gtp files via tests/run.sh')
         subprocess.run([os.path.join(ROOT, 'tests/run.sh')], cwd=ROOT, check=True)
@@ -339,6 +345,14 @@ def main():
               'flags=%02x' % link.flags)
         if link.flags != 7:
             link.dump()
+
+    run_conf('conf_bitmap.gtp', 13568)
+    check(link.flags == 0x09 and link.bitmap[0] == 0xAA and
+          link.bitmap[BITMAP_SIZE - 1] == 0x55 and link.attrs[0] == 0x2F,
+          'conf hi-res bitmap: RAM/flags/RSP_BITMAP',
+          'flags=%02x b0=%02x b-%d=%02x frames=%d' %
+          (link.flags, link.bitmap[0], BITMAP_SIZE - 1,
+           link.bitmap[BITMAP_SIZE - 1], link.bitmap_frames))
 
     link.send(CMD_RESET, b'')
     link.pump(0.5)

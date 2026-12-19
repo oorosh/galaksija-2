@@ -13,20 +13,21 @@ Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
   asembler/disasembler, rutine za kasetu.
 - **Originalna mapa memorije i tajming** (Z80A @ 3.072 MHz, prekid na 50 Hz).
 - **Režim boje** (2.0 ekstenzija, podrazumevano uključen).
+- **Hi-res bitmap režim** (2.0 ekstenzija, port `0x80` bit 3): 256×208 1-bpp
+  bitmap u `0xE600–0xFFFF`, bojen po 8×13 ćeliji primarnim atributima.
 - **Zvuk**: YM2149 PSG na 3.072 MHz (3 tonska kanala, šum, envelope);
   reprodukcija u pregledaču preko USB/WebAudio; upravljanje ROM B naredbom
   `OUT` i BASIC 2.0 naredbama `SOUND`/`PLAY` (ROM C).
 - **ROM C / BASIC 2.0 ekstenzija**: 8 KB EPROM na `0x8000–0x9FFF`, boot
   overlay na portu `0x82`, veza komandi na `0x2BA9`; daje `SOUND`, `PLAY`,
   `COLOR`, `PLOT`, `LINE` i `CIRCLE` (64×48 blok grafika).
+- **Flash-disk skladište**: portovi `0x84–0x88` i BASIC 2.0 `DSAVE`/`DLOAD`/
+  `DIR`/`ERASE` (64 KB referentni disk; na RP2040 ploči opstaje između
+  isključivanja napajanja).
 - Tajming od 50 Hz (61440 T-state po frejmu).
 
-Još nije implementirano (ne računati na ovo iz programa):
-- 2.0 API za flash-disk skladištenje (`SAVE`/`OLD` na flash) — originalne
-  kaseta rutine postoje, a **Load .GTP** u pregledaču ubacuje programe samo
-  preko emulatorskog transporta
-- BASIC naredbe za flash-disk (`SAVE`/`OLD`/`DIR`/`ERASE` na 2.0 flash disku)
-- hi-res/bitmap video režim
+Svi dokumentovani v1 zahtevi (R1–R13) su implementirani; pregled API-ja je u
+§7.
 
 ---
 
@@ -42,6 +43,7 @@ Još nije implementirano (ne računati na ovo iz programa):
 | `0x4000–0x67FF` | dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na `0x2800–0x67FF` |
 | `0x8000–0x9FFF` | ROM C, 8 KB EPROM ekstenzija Galaksije 2.0 (BASIC 2.0 naredbe) |
 | `0xE000–0xE5FF` | atributi boje, 3 ravni (vidi §4) |
+| `0xE600–0xFFFF` | hi-res bitmap RAM, 6.656 bajtova (32 bajta/red × 208 redova, vidi §4) |
 
 **Port `0x82` (boot overlay latch, na resetu bit 0 = 1):** dok je bit 0
 postavljen, čitanja sa `0x0000–0x0FFF` dolaze iz prva 4 KB ROM C umesto
@@ -101,6 +103,8 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
   - bit 2 = **zamena prednje boje desne polovine**, na resetu 0. Kada je
     uključen, pikseli kolona glifa 4–7 koriste tercijarne atribute; kolone 0–3
     zadržavaju boju pojasa. Upis `7` uključuje boju + 3 pojasa + desnu polovinu.
+  - bit 3 = **hi-res bitmap režim**, na resetu 0. Upis `9` uključuje bitmapu u
+    boji (ili `1` za mono bitmapu). Čitanje porta `0x80` vraća bitove 0–3.
 - **Primary atributi**: 512 bajtova, po jedan za svaku ćeliju znaka 8×13, po
   redovima 32×16: `attr = (pozadina << 4) | fg_gore`; niblovi su indeksi
   palete 0–15. Reset ih puni sa `0x0F` (papirno-belo na praznini).
@@ -120,6 +124,30 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
   plavim pantalonama preko dve ćelije.
 - Atributi uvek postoje; originalni softver za Galaksiju 1 ih nikada ne dira,
   pa se prikazuje u podrazumevanom izgledu papirno-belo na tamnoj pozadini.
+
+### Hi-res bitmap režim (port `0x80` bit 3)
+
+- Postavi bit 3 porta `0x80` da prikažeš **256×208 1-bpp bitmapu** umesto
+  znakovnog/blok ekrana. Bit 0 i dalje bira boju ili mono; bitovi 1–2
+  (3 pojasa / desna polovina) se ignorišu u bitmap režimu. Na resetu je 0.
+- **Bitmap RAM** je obična R/W memorija na **`0xE600–0xFFFF`** (6.656
+  bajtova): 32 bajta po redu × 208 redova, od vrha ka dnu. Piksel `(x, y)`
+  (`x` 0–255, `y` 0–207) je na `0xE600 + y*32 + (x >> 3)`, bit
+  `7 - (x & 7)`; `1` = prednja boja, `0` = pozadina. Reset je puni sa `0x00`.
+- **Boju** daje primarna ravan atributa po 8×13 ćeliji (`kolona = x >> 3`,
+  `red = y / 13`): `fg = attr & 15`, `bg = (attr >> 4) & 15` iz palete
+  Jadran 16. Sa bitom 0 = 0 koriste se stare monohromatske boje.
+  Sekundarna/tercijarna ravan se ignorišu u bitmap režimu. Znakovni video RAM
+  `0x2800–0x29FF` ostaje čitljiv i upisiv, ali se ne prikazuje dok se bit 3
+  ne isključi.
+
+```asm
+; bitmapa u boji; upali levih 4 piksela reda 0
+        ld      a,9
+        out     (0x80),a       ; boja + hi-res bitmap režim
+        ld      hl,0xE600
+        ld      (hl),0xF0      ; red 0, pikseli x=0..3 uključeni, x=4..7 isključeni
+```
 
 ### Paleta Jadran 16 (fiksna hardverska paleta)
 
@@ -331,7 +359,9 @@ potpuno netaknute.
 Sektori 0–1 čuvaju ravan direktorijum od 32 ulaza (16 bajtova po ulazu: ime 8
 velikih slova dopunjeno razmacima, zastavica `0x01`, rezervisano, adresa
 učitavanja LE `0x2C36`, dužina LE, početni sektor LE). Sadržaj diska opstaje
-posle reseta procesora.
+posle reseta procesora i posle isključivanja napajanja (na RP2040 ploči
+`0x02` commit upisuje prljave blokove od 4 KB u poslednjih 64 KB fleša, a
+slika se učitava pri podizanju; host buildovi je drže u RAM-u).
 
 ```basic
 10 PRINT "ZDRAVO"
@@ -389,18 +419,17 @@ Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
 
 ---
 
-## 7. Planirani programerski API-ji (još nisu implementirani)
+## 7. Stanje implementacije
 
-Kada budu gotovi, ovaj priručnik će dobiti tačne registre i adrese pomoćnih
-rutina:
-- **Skladištenje**: portovi Galaksija 2.0 flash diska i ROM rutine
-  (`SAVE`/`OLD`/`DIR`/`ERASE`), uz originalnu podršku za kasetu.
+Svi dokumentovani v1 zahtevi (R1–R13) su implementirani:
+- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) i `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+  (ROM C `0x9000`–`0x9C00`) — vidi §5 i §6.
+- Portovi flash diska `0x84–0x88` i `DSAVE`/`DLOAD`/`DIR`/`ERASE` — vidi §6.
+- Hi-res bitmap režim preko porta `0x80` bit 3 i bitmap RAM-a
+  `0xE600–0xFFFF` — vidi §4.
+- Video opseg je konačan na `0xE000–0xFFFF` (atributi boje + bitmap RAM).
 
-`SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) i `COLOR`/`PLOT`/`LINE`/`CIRCLE`
-(ROM C `0x9000`–`0x9C00`) su implementirani (vidi §5 i §6); opseg za atribute
-boje je konačan na `0xE000–0xE5FF` (vidi §4).
-
-Pri implementaciji prati `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
+Buduće ekstenzije prate `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
 hardverski vidljivi interfejs, implementiraj ga u jezgru emulatora i dodaj
 Z80 test usklađenosti.
 

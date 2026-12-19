@@ -26,12 +26,14 @@
 #define RSP_VIDEO     0x82   // 512 chars + 3x512 attrs + 1 flags byte
 #define RSP_ACK       0x83   // 1 byte status (0 = ok)
 #define RSP_AUDIO     0x84   // signed 16-bit LE mono PCM, 22050 Hz
+#define RSP_BITMAP    0x85   // 6656-byte hi-res bitmap RAM
 #define AUDIO_RATE    22050u
 #define AUDIO_FRAME_SAMPLES (AUDIO_RATE / 50u)   // 441 samples per 50 Hz frame
 #define AUDIO_RING_SIZE 8192u
 #define AUDIO_RING_MASK (AUDIO_RING_SIZE - 1u)
 #define SCREEN_SIZE   512
-#define VIDEO_SIZE    (SCREEN_SIZE * 4 + 1)   // flags: bit0 colour, bit1 3-band, bit2 right-half
+#define VIDEO_SIZE    (SCREEN_SIZE * 4 + 1)   // flags: bit0 colour, bit1 3-band, bit2 right-half, bit3 bitmap
+#define BITMAP_SIZE   GAL_BITMAP_SIZE
 #define MEM_WRITE_MAX 1024
 
 #define FRAME_US      20000
@@ -40,7 +42,9 @@
 #define FLASH_DISK_OFFSET (PICO_FLASH_SIZE_BYTES - GAL_DISK_SIZE)
 
 static uint8_t video_mailbox[VIDEO_SIZE];
+static uint8_t bitmap_mailbox[BITMAP_SIZE];
 static volatile bool video_sending;
+static volatile bool bitmap_sending;
 static volatile bool video_force;
 static volatile bool reset_requested;
 static volatile bool mem_write_pending;
@@ -129,7 +133,7 @@ static void build_video(uint8_t *out) {
     memcpy(out + SCREEN_SIZE, gal_attrs(), SCREEN_SIZE);
     memcpy(out + SCREEN_SIZE * 2, gal_attrs2(), SCREEN_SIZE);
     memcpy(out + SCREEN_SIZE * 3, gal_attrs3(), SCREEN_SIZE);
-    out[SCREEN_SIZE * 4] = (uint8_t)(gal_color_mode() & 7);
+    out[SCREEN_SIZE * 4] = (uint8_t)(gal_color_mode() & 0x0F);
 }
 
 static inline bool core1_cmd_pending(void) {
@@ -141,6 +145,7 @@ static void core1_main(void) {
     flash_safe_execute_core_init();
     gal_reset();
     bool ref_valid = false;
+    bool bitmap_valid = false;
     uint64_t next_us = time_us_64() + FRAME_US;
 
     for (;;) {
@@ -148,6 +153,7 @@ static void core1_main(void) {
             reset_requested = false;
             gal_reset();
             ref_valid = false;
+            bitmap_valid = false;
         }
         if (mem_write_pending) {
             __dmb();
@@ -169,6 +175,7 @@ static void core1_main(void) {
         if (video_force) {
             video_force = false;
             ref_valid = false;
+            bitmap_valid = false;
         }
         if (gal_disk_commit_pending()) {
             gal_disk_clear_commit();
@@ -191,6 +198,14 @@ static void core1_main(void) {
                 ref_valid = true;
                 __dmb();
                 video_sending = true;
+            }
+            if (!bitmap_sending && (gal_color_mode() & 8) &&
+                (!bitmap_valid || gal_bitmap_dirty())) {
+                gal_clear_bitmap_dirty();
+                memcpy(bitmap_mailbox, gal_bitmap(), BITMAP_SIZE);
+                bitmap_valid = true;
+                __dmb();
+                bitmap_sending = true;
             }
 
             next_us += FRAME_US;
@@ -325,6 +340,7 @@ int main(void) {
         } else {
             rx_state = 0;
             video_sending = false;
+            bitmap_sending = false;
             keys_clear();   // never leave a key stuck when the host disappears
             audio_tail = audio_head;
         }
@@ -347,6 +363,15 @@ int main(void) {
                 send_frame(RSP_VIDEO, video_mailbox, VIDEO_SIZE);
                 __dmb();
                 video_sending = false;
+            }
+        }
+
+        if (bitmap_sending) {
+            __dmb();
+            if (connected && tud_cdc_write_available() >= BITMAP_SIZE + 6) {
+                send_frame(RSP_BITMAP, bitmap_mailbox, BITMAP_SIZE);
+                __dmb();
+                bitmap_sending = false;
             }
         }
 
