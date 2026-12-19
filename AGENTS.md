@@ -122,8 +122,9 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   PCM), ROM C mapping/overlay (port `0x82`), graphics keyword/handler
   conformance, and BASIC `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`
   regressions. Also runs `tests/z80_flag_test.c` (exhaustive add/sub/inc/dec/
-  logic/CP/CB flag check against independent references). Run it before every
-  commit that touches `firmware/src/`.
+  logic/CP/CB flag check against independent references), and parses/loads
+  every `assets/software/*.gtp` file. Run it before every commit that touches
+  `firmware/src/`.
 - The same script writes `conf_colour.gtp` / `conf_sound.gtp` /
   `conf_romc.gtp` / `conf_gfx.gtp` (Z80 conformance programs) into the temp
   build dir; copy one to the `GALAKSIJA2` drive, load it with **Load .GTP**,
@@ -138,8 +139,10 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   app first so it doesn't hold `/dev/ttyACM0`): `python3 tools/hw_smoke.py
   [/dev/ttyACM0]` checks boot video/READY, 50 Hz audio pacing, silent AY,
   BASIC typing, 1024-byte `.GTP` load timing, FlappyBird2
-  title/start/colour/SFX/crash/retry/BRK, and the emitted colour/sound/ROM-C/
-  graphics/disk conformance `.gtp` programs. Run after flashing `firmware/`.
+  title/start/colour/SFX/crash/retry/BRK, the emitted colour/sound/ROM-C/
+  graphics/disk conformance `.gtp` programs, and hardware BASIC 2.0
+  commands (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`DSAVE`/`DLOAD`/
+  `DIR`/`ERASE`). Run after flashing `firmware/`.
 - When adding hardware-visible features: update `docs/SPEC.md` and
   `docs/REQUIREMENTS.md` first, add a Z80 conformance program to
   `tests/host_test.c` (`conf_*` + a check), and keep the Galaksija 1

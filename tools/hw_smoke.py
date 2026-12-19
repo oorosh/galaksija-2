@@ -344,6 +344,88 @@ def main():
     link.pump(0.5)
     check(link.has_text('READY'), 'reset returns to READY after conformance')
 
+    # 8. BASIC 2.0 command regression on real hardware
+    def reset_basic():
+        link.send(CMD_RESET, b'')
+        link.pump(0.6)
+
+    reset_basic()
+    link.audio_max = 0
+    type_text(link, 'SOUND 0,180\nSOUND 1,1\nSOUND 8,15\nSOUND 7,62\n')
+    link.pump(0.2)
+    check(link.audio_max > 500 and not link.has_text('WHAT?'),
+          'basic SOUND: writes AY registers and produces tone',
+          'peak=%d' % link.audio_max)
+
+    reset_basic()
+    type_text(link, 'PLAY 1,60,25')
+    link.audio_max = 0
+    press(link, '\n')
+    link.pump(0.15)
+    check(link.audio_max > 500 and not link.has_text('WHAT?'),
+          'basic PLAY: tone plays during duration', 'peak=%d' % link.audio_max)
+    link.pump(0.7)
+    link.audio_max = 0
+    link.pump(0.2)
+    check(link.audio_max == 0, 'basic PLAY: mutes after duration',
+          'peak=%d' % link.audio_max)
+
+    reset_basic()
+    type_text(link, 'COLOR 2,14\n')
+    link.pump(0.2)
+    check(link.flags == 1 and link.attrs[0] == 0x2E and
+          link.attrs2[0] == 0xEE and link.attrs3[0] == 0x0E and
+          not link.has_text('WHAT?'),
+          'basic COLOR: fills attribute planes',
+          'flags=%02x a0=%02x/%02x/%02x' %
+          (link.flags, link.attrs[0], link.attrs2[0], link.attrs3[0]))
+    type_text(link, 'COLOR 0,15\nPLOT 1,1,1\n')
+    link.pump(0.2)
+    check(link.screen[0] == 0x88 and not link.has_text('WHAT?'),
+          'basic PLOT: sets block pixel', 'screen0=%02x' % link.screen[0])
+    type_text(link, 'PLOT 1,1,0\n')
+    link.pump(0.2)
+    check(link.screen[0] == 0x80 and not link.has_text('WHAT?'),
+          'basic PLOT: clears block pixel', 'screen0=%02x' % link.screen[0])
+    type_text(link, 'LINE 0,45,7,45\n')
+    link.pump(0.2)
+    check(all(link.screen[15 * 32 + i] == 0x83 for i in range(4)) and
+          not link.has_text('WHAT?'), 'basic LINE: draws horizontal blocks')
+    type_text(link, 'CIRCLE 50,40,5\n')
+    link.pump(0.2)
+    check(link.screen[11 * 32 + 25] == 0xB0 and
+          link.screen[15 * 32 + 25] == 0x83 and
+          link.screen[13 * 32 + 22] == 0xAA and
+          link.screen[13 * 32 + 27] == 0xAA and not link.has_text('WHAT?'),
+          'basic CIRCLE: draws block ring')
+    type_text(link, 'COLOR 20,0\n')
+    link.pump(0.2)
+    check(link.has_text('WHAT?'), 'basic COLOR: rejects out-of-range colour')
+
+    reset_basic()
+    type_text(link, '10 PRINT 42\n')
+    type_text(link, 'DSAVE "TEST"\n')
+    link.pump(1.0)                 # includes flash commit of dirty blocks
+    check(not link.has_text('WHAT?'), 'basic DSAVE: saves program')
+    reset_basic()
+    type_text(link, 'DLOAD "TEST"\n')
+    link.pump(0.3)
+    check(not link.has_text('WHAT?'), 'basic DLOAD: loads saved file')
+    type_text(link, 'RUN\n')
+    link.pump(0.3)
+    check(link.has_text('42') and not link.has_text('WHAT?'),
+          'basic DLOAD: loaded program runs')
+    type_text(link, 'DIR\n')
+    link.pump(0.3)
+    check(link.has_text('TEST') and not link.has_text('WHAT?'),
+          'basic DIR: lists saved file')
+    type_text(link, 'ERASE "TEST"\n')
+    link.pump(0.5)
+    check(not link.has_text('WHAT?'), 'basic ERASE: deletes file')
+    type_text(link, 'DLOAD "TEST"\n')
+    link.pump(0.3)
+    check(link.has_text('WHAT?'), 'basic DLOAD: missing file prints WHAT?')
+
     print('RESULT:', 'PASS' if all(results) else 'FAIL',
           '(%d checks, bad_frames=%d)' % (len(results), link.bad_frames))
     os.close(link.fd)

@@ -600,6 +600,20 @@ static void test_disk(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 2 && strcmp(argv[1], "--parse") == 0) {
+        int ok = 0;
+        for (int i = 2; i < argc; i++) {
+            gal_reset();
+            if (load_gtp(argv[i])) {
+                ok++;
+            } else {
+                printf("FAIL parse %s\n", argv[i]);
+                failures++;
+            }
+        }
+        printf("GTP parse: %d/%d files ok\n", ok, argc - 2);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && strcmp(argv[1], "--emit") == 0) {
         char path[512];
         emit_all(argv[2]);

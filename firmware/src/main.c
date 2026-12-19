@@ -4,7 +4,11 @@
 
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
+#include "pico/flash.h"
+#include "pico/platform.h"
 #include "hardware/clocks.h"
+#include "hardware/flash.h"
+#include "hardware/regs/addressmap.h"
 #include "hardware/sync.h"
 #include "tusb.h"
 
@@ -32,6 +36,9 @@
 
 #define FRAME_US      20000
 
+// Persistent disk lives in the last 64 KB of the Pico's flash.
+#define FLASH_DISK_OFFSET (PICO_FLASH_SIZE_BYTES - GAL_DISK_SIZE)
+
 static uint8_t video_mailbox[VIDEO_SIZE];
 static volatile bool video_sending;
 static volatile bool video_force;
@@ -42,7 +49,23 @@ static volatile uint16_t mem_write_len;
 static uint8_t mem_write_data[MEM_WRITE_MAX];
 static volatile bool warm_start_requested;
 static volatile bool ack_pending;
+static volatile bool disk_commit_requested;
+static volatile bool disk_commit_done;
 static volatile uint64_t loading_until_us;
+
+static void __no_inline_not_in_flash_func(flash_disk_commit)(void *param) {
+    (void)param;
+    const uint8_t *data = gal_disk_data();
+    uint16_t blocks = gal_disk_dirty_blocks();
+    for (unsigned b = 0; b < GAL_DISK_BLOCKS; b++) {
+        if (!(blocks & (1u << b))) continue;
+        uint32_t off = FLASH_DISK_OFFSET + b * GAL_DISK_BLOCK_SIZE;
+        flash_range_erase(off, GAL_DISK_BLOCK_SIZE);
+        flash_range_program(off, data + b * GAL_DISK_BLOCK_SIZE,
+                            GAL_DISK_BLOCK_SIZE);
+    }
+    gal_disk_clear_dirty();
+}
 
 static int16_t audio_ring[AUDIO_RING_SIZE];
 static volatile uint32_t audio_head;   // written by core1 (producer)
@@ -115,6 +138,7 @@ static inline bool core1_cmd_pending(void) {
 }
 
 static void core1_main(void) {
+    flash_safe_execute_core_init();
     gal_reset();
     bool ref_valid = false;
     uint64_t next_us = time_us_64() + FRAME_US;
@@ -145,6 +169,16 @@ static void core1_main(void) {
         if (video_force) {
             video_force = false;
             ref_valid = false;
+        }
+        if (gal_disk_commit_pending()) {
+            gal_disk_clear_commit();
+            __dmb();
+            disk_commit_requested = true;
+            __sev();
+            while (!disk_commit_done) __wfe();
+            __dmb();
+            disk_commit_done = false;
+            __dmb();
         }
 
         uint64_t now = time_us_64();
@@ -251,6 +285,7 @@ int main(void) {
 
     led_init();                 // onboard WS2812 (GP16) status LED
     tud_init(0);
+    gal_disk_load((const uint8_t *)(XIP_BASE + FLASH_DISK_OFFSET), GAL_DISK_SIZE);
     multicore_launch_core1(core1_main);
 
     bool was_connected = false;
@@ -333,6 +368,15 @@ int main(void) {
                     audio_tail += n;
                 }
             }
+        }
+
+        if (disk_commit_requested) {
+            __dmb();
+            disk_commit_requested = false;
+            (void)flash_safe_execute(flash_disk_commit, NULL, 2000);
+            __dmb();
+            disk_commit_done = true;
+            __sev();
         }
 
         // Idle until the next USB IRQ / key-service tick instead of spinning.

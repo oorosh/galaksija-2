@@ -33,6 +33,8 @@ static uint16_t disk_sec;                 // current sector (0..2047)
 static uint8_t disk_off;                  // byte offset within sector (0..255)
 static uint8_t disk_err;                  // status bit 3
 static bool disk_inited;
+static uint16_t disk_dirty_blocks;        // dirty 4 KB flash blocks
+static bool disk_commit;                  // DISK_CTRL 0x02 requested
 static bool video_dirty;
 static z80 cpu;
 static uint32_t target_cycles;
@@ -146,7 +148,9 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
         if (disk_sec >= GAL_DISK_SECTORS) {
             disk_err = 1;
         } else {
-            disk[((uint32_t)disk_sec << 8) | disk_off] = value;
+            uint16_t sec = disk_sec;
+            disk[((uint32_t)sec << 8) | disk_off] = value;
+            disk_dirty_blocks |= (uint16_t)(1u << (sec >> 4));
             disk_off++;
             if (disk_off == 0) disk_sec++;
         }
@@ -165,11 +169,14 @@ static void gal_port_out(z80 *z, uint8_t port, uint8_t value) {
             if (disk_sec >= GAL_DISK_SECTORS) {
                 disk_err = 1;
             } else {
-                memset(&disk[(uint32_t)disk_sec << 8], 0xFF, GAL_DISK_SECTOR_SIZE);
+                uint16_t sec = disk_sec;
+                memset(&disk[(uint32_t)sec << 8], 0xFF, GAL_DISK_SECTOR_SIZE);
+                disk_dirty_blocks |= (uint16_t)(1u << (sec >> 4));
                 disk_off = 0;
             }
         } else if (value == 0x02) {
-            disk_err = 0;   // commit/sync (no-op in RAM backing)
+            disk_err = 0;   // commit/sync to non-volatile storage
+            if (disk_dirty_blocks) disk_commit = true;
         } else {
             disk_err = 1;
         }
@@ -196,6 +203,8 @@ void gal_reset(void) {
     if (!disk_inited) {
         memset(disk, 0xFF, sizeof(disk));
         disk_inited = true;
+        disk_dirty_blocks = 0;
+        disk_commit = false;
     }
     disk_sec = 0;
     disk_off = 0;
@@ -259,7 +268,45 @@ void gal_warm_start(void) {
 void gal_disk_format(void) {
     memset(disk, 0xFF, sizeof(disk));
     disk_inited = true;
+    disk_dirty_blocks = 0xFFFFu;
+    disk_commit = false;
     disk_sec = 0;
     disk_off = 0;
     disk_err = 0;
+}
+
+const uint8_t *gal_disk_data(void) {
+    return disk;
+}
+
+uint32_t gal_disk_size(void) {
+    return GAL_DISK_SIZE;
+}
+
+void gal_disk_load(const uint8_t *data, uint32_t len) {
+    if (len > GAL_DISK_SIZE) len = GAL_DISK_SIZE;
+    memset(disk, 0xFF, sizeof(disk));
+    if (data && len) memcpy(disk, data, len);
+    disk_inited = true;
+    disk_dirty_blocks = 0;
+    disk_commit = false;
+    disk_sec = 0;
+    disk_off = 0;
+    disk_err = 0;
+}
+
+bool gal_disk_commit_pending(void) {
+    return disk_commit;
+}
+
+void gal_disk_clear_commit(void) {
+    disk_commit = false;
+}
+
+uint16_t gal_disk_dirty_blocks(void) {
+    return disk_dirty_blocks;
+}
+
+void gal_disk_clear_dirty(void) {
+    disk_dirty_blocks = 0;
 }

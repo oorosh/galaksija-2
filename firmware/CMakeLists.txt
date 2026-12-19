@@ -25,7 +25,9 @@ target_compile_definitions(galaksija2 PRIVATE Z80_NO_STDIO)
 target_link_libraries(galaksija2
     pico_stdlib
     pico_multicore
+    pico_flash
     hardware_clocks
+    hardware_flash
     hardware_pio
     pico_unique_id
     tinyusb_device

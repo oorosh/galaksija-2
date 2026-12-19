@@ -29,6 +29,8 @@
 #define GAL_DISK_SECTORS 256u
 #define GAL_DISK_SECTOR_SIZE 256u
 #define GAL_DISK_SIZE (GAL_DISK_SECTORS * GAL_DISK_SECTOR_SIZE)
+#define GAL_DISK_BLOCK_SIZE 4096u
+#define GAL_DISK_BLOCKS (GAL_DISK_SIZE / GAL_DISK_BLOCK_SIZE)
 
 extern volatile uint8_t gal_keys[GAL_KEY_COUNT];   // 1 = pressed
 
@@ -44,5 +46,12 @@ void gal_clear_video_dirty(void);
 void gal_mem_write(uint16_t addr, uint8_t value);   // loader write (RAM/attrs)
 void gal_warm_start(void);                          // jump to BASIC warm start 0x0317
 void gal_disk_format(void);                         // erase flash disk to 0xFF
+const uint8_t *gal_disk_data(void);                 // 64 KB disk image
+uint32_t gal_disk_size(void);
+void gal_disk_load(const uint8_t *data, uint32_t len);
+bool gal_disk_commit_pending(void);
+void gal_disk_clear_commit(void);
+uint16_t gal_disk_dirty_blocks(void);
+void gal_disk_clear_dirty(void);
 
 #endif

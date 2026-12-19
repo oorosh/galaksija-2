@@ -61,9 +61,11 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
 - **R9 — Storage contract.** Original cassette interface (`SAVE`/`OLD`) is
   preserved. A Galaksija 2.0 flash/EEPROM disk is exposed on I/O ports
   `0x84–0x88` (data with auto-increment, offset, sector L/H, command/status;
-  up to 512 KB addressable, 64 KB reference backing in `emu.c`) with ROM C
+  up to 512 KB addressable, 64 KB reference image in `emu.c`) with ROM C
   commands `DSAVE`/`DLOAD`/`DIR`/`ERASE` using a 32-entry flat directory in
-  sectors 0–1. Browser `Load .GTP` is only a convenience path.
+  sectors 0–1. On the RP2040 reference firmware the 64 KB image persists in
+  the last 64 KB of flash on `0x02` commit and is loaded at boot (host builds
+  keep it in RAM). Browser `Load .GTP` is only a convenience path.
 - **R10 — No boot animation.** There is no boot animation or frontend
   splash. Both the emulator and a real 2.0 board boot straight into ROM A and
   show the original `@'READY` prompt; video output is the machine's screen

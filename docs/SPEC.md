@@ -180,14 +180,16 @@ colour attribute planes at `0xE000-0xE5FF`; `0xE600-0xFFFF` is unpopulated.
     - **Write command:** `0x00` = reset pointer (`sector=0, offset=0`) and
       clear error; `0x01` = erase current sector (fill 256 bytes with `0xFF`,
       reset `offset=0`); `0x02` = commit/sync pending writes to non-volatile
-      storage (no-op in RAM; flushes flash/EEPROM on hardware). Any other
-      command sets status bit 3.
+      storage (flushes flash/EEPROM). Any other command sets status bit 3.
 - **Reset behaviour:** `sector = 0`, `offset = 0`, `error = 0`. Disk contents
-  are **preserved across CPU resets** (formatted to `0xFF` only on blank
-  initialisation or explicit format).
+  are **preserved across CPU resets and power cycles** (formatted to `0xFF`
+  only on blank initialisation or explicit format).
 - **Reference backing size:** 64 KB (256 × 256-byte sectors, capacity code
-  `0`) in `emu.c` (portable C, fits comfortably in RP2040 SRAM). The
-  protocol supports up to 512 KB without port changes.
+  `0`) image in `emu.c` (portable C). On the RP2040 reference firmware the
+  image is persisted in the last 64 KB of flash: `0x02` commit erases and
+  programs only dirty 4 KB blocks (16 sectors each), and the image is loaded
+  at boot. Host builds/tests keep the image in RAM. The protocol supports up
+  to 512 KB without port changes.
 - **On-disk flat directory format (sectors 0–1, 512 bytes):**
   - 32 entries × 16 bytes each:
     - `+0..7`: filename, 1–8 uppercase ASCII chars, space-padded (`0x20`).

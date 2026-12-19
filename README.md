@@ -78,14 +78,14 @@ running unchanged by default):
 - **Video frame `0x82`**: 512 chars + 512 primary + 512 secondary + 512
   tertiary attributes + 1 flags byte (bit 0 = colour, bit 1 = 3-band fg,
   bit 2 = right-half override). Browser renders both mono and colour modes.
-- The web client's **Color test** button toggles a test pattern by writing
-  the extension's mode/attributes from firmware; Galaksija 2.0 BASIC commands
-  (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) and Z80 programs use the same port and
-  attribute RAM directly.
+- Galaksija 2.0 BASIC commands (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) and Z80
+  programs write the extension's mode/attributes directly through port `0x80`
+  and the attribute RAM aperture.
 
-YM2149 sound, colour, ROM C `SOUND`/`PLAY` and block-graphics commands
-(`COLOR`/`PLOT`/`LINE`/`CIRCLE`) are implemented (see above). Still planned:
-hi-res/bitmap mode and the Galaksija 2.0 flash disk + its storage commands.
+YM2149 sound, colour, ROM C `SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE` and
+flash-disk storage (`DSAVE`/`DLOAD`/`DIR`/`ERASE`, persisted across power
+cycles in the RP2040's flash) are implemented (see above). Still planned:
+hi-res/bitmap mode.
 
 ## Flash the RP2040-Zero
 

@@ -16,4 +16,5 @@ cc -std=c99 -Wall -Wextra -O2 -I firmware/src \
     tests/z80_flag_test.c -o "$out/z80_flag_test"
 "$out/z80_flag_test"
 "$out/host_test" --emit "$out"
+"$out/host_test" --parse assets/software/*
 "$out/host_test"

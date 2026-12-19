@@ -36,78 +36,125 @@ let lastNoiseTime = 0;
 const activeKeys = new Map();
 
 // --- YM2149 audio playback (signed 16-bit LE mono, 22050 Hz over RSP_AUDIO) ---
-const AUDIO_RATE = 22050;
-const AUDIO_RING_SIZE = 65536;
-const AUDIO_RING_MASK = AUDIO_RING_SIZE - 1;
-const audioRing = new Float32Array(AUDIO_RING_SIZE);
-let audioRead = 0, audioWrite = 0, audioFrac = 0;
-let audioCtx = null, audioProc = null, audioFilter = null, audioGain = null;
-
-function audioClear() {
-  audioRead = audioWrite = 0;
-  audioFrac = 0;
-}
-
 const AUDIO_INV_SCALE = 1 / 32768;
-
-function audioPush(buf, n) {
-  const space = AUDIO_RING_SIZE - (audioWrite - audioRead);
-  const count = n < space ? n : space;
-  if ((buf.byteOffset & 1) === 0 && count > 0) {
-    const samples = new Int16Array(buf.buffer, buf.byteOffset, count);
-    for (let i = 0; i < count; i++) {
-      audioRing[audioWrite & AUDIO_RING_MASK] = samples[i] * AUDIO_INV_SCALE;
-      audioWrite++;
-    }
-  } else {
-    for (let i = 0; i < count; i++) {
-      const v = ((buf[2 * i] | (buf[2 * i + 1] << 8)) << 16) >> 16;
-      audioRing[audioWrite & AUDIO_RING_MASK] = v * AUDIO_INV_SCALE;
-      audioWrite++;
-    }
+const AUDIO_WORKLET_CODE = `
+class GalAudioProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ring = new Float32Array(32768);
+    this.mask = 32767;
+    this.rd = 0;
+    this.wr = 0;
+    this.frac = 0;
+    this.step = 22050 / sampleRate;
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (!d) {
+        this.rd = 0; this.wr = 0; this.frac = 0;
+        return;
+      }
+      const n = d.length;
+      let avail = this.wr - this.rd;
+      if (avail + n > this.ring.length) {
+        this.rd += Math.min(avail + n - this.ring.length, avail);
+        this.frac = 0;
+      }
+      let wr = this.wr;
+      for (let i = 0; i < n; i++) {
+        this.ring[wr & this.mask] = d[i];
+        wr++;
+      }
+      this.wr = wr;
+      // Bound latency to ~0.4 s; drop down to ~0.12 s if we fall behind.
+      if (wr - this.rd > 22050 * 0.4) {
+        this.rd = Math.floor(wr - 22050 * 0.12);
+        this.frac = 0;
+      }
+    };
   }
-  // Bound latency to ~0.4 s; drop down to ~0.12 s if we fall behind.
-  if (audioWrite - audioRead > AUDIO_RATE * 0.4) {
-    audioRead = Math.floor(audioWrite - AUDIO_RATE * 0.12);
-    audioFrac = 0;
-  }
-}
-
-function initAudio() {
-  if (audioCtx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  audioCtx = new AC();
-  audioProc = audioCtx.createScriptProcessor(1024, 0, 1);
-  audioFilter = audioCtx.createBiquadFilter();
-  audioFilter.type = 'highpass';
-  audioFilter.frequency.value = 30;   // remove PSG DC offset
-  audioFilter.Q.value = 0.7;
-  audioGain = audioCtx.createGain();
-  audioGain.gain.value = 0.5;
-  audioProc.onaudioprocess = (ev) => {
-    const out = ev.outputBuffer.getChannelData(0);
-    const step = AUDIO_RATE / audioCtx.sampleRate;
+  process(inputs, outputs) {
+    const out = outputs[0][0];
+    if (!out) return true;
+    const ring = this.ring, mask = this.mask, step = this.step;
+    let rd = this.rd, wr = this.wr, frac = this.frac;
     for (let i = 0; i < out.length; i++) {
-      if (audioRead < audioWrite) {
-        const a = audioRing[audioRead & AUDIO_RING_MASK];
-        const b = (audioRead + 1 < audioWrite) ? audioRing[(audioRead + 1) & AUDIO_RING_MASK] : a;
-        out[i] = a + (b - a) * audioFrac;
-        audioFrac += step;
-        while (audioFrac >= 1) {
-          audioFrac -= 1;
-          audioRead++;
-          if (audioRead >= audioWrite) { audioRead = audioWrite; audioFrac = 0; break; }
+      if (rd < wr) {
+        const a = ring[rd & mask];
+        const b = (rd + 1 < wr) ? ring[(rd + 1) & mask] : a;
+        out[i] = a + (b - a) * frac;
+        frac += step;
+        while (frac >= 1) {
+          frac -= 1;
+          rd++;
+          if (rd >= wr) { rd = wr; frac = 0; break; }
         }
       } else {
         out[i] = 0;
-        audioFrac = 0;
+        frac = 0;
       }
     }
-  };
-  audioProc.connect(audioFilter);
-  audioFilter.connect(audioGain);
-  audioGain.connect(audioCtx.destination);
+    this.rd = rd; this.wr = wr; this.frac = frac;
+    return true;
+  }
+}
+registerProcessor('gal-audio', GalAudioProcessor);
+`;
+let audioCtx = null, audioProc = null, audioFilter = null, audioGain = null;
+let audioInitPromise = null;
+
+function audioClear() {
+  if (audioProc) audioProc.port.postMessage(null);
+}
+
+function audioPush(buf, n) {
+  if (!audioProc || !audioCtx || audioCtx.state !== 'running' || n <= 0) return;
+  const out = new Float32Array(n);
+  if ((buf.byteOffset & 1) === 0) {
+    const samples = new Int16Array(buf.buffer, buf.byteOffset, n);
+    for (let i = 0; i < n; i++) out[i] = samples[i] * AUDIO_INV_SCALE;
+  } else {
+    for (let i = 0; i < n; i++) {
+      const v = ((buf[2 * i] | (buf[2 * i + 1] << 8)) << 16) >> 16;
+      out[i] = v * AUDIO_INV_SCALE;
+    }
+  }
+  audioProc.port.postMessage(out, [out.buffer]);
+}
+
+function initAudio() {
+  if (audioInitPromise) return audioInitPromise;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) {
+    audioInitPromise = Promise.resolve();
+    return audioInitPromise;
+  }
+  audioCtx = new AC();
+  if (!audioCtx.audioWorklet) {
+    console.error('AudioWorklet not supported');
+    audioInitPromise = Promise.resolve();
+    return audioInitPromise;
+  }
+  const url = URL.createObjectURL(new Blob([AUDIO_WORKLET_CODE],
+    { type: 'application/javascript' }));
+  audioInitPromise = audioCtx.audioWorklet.addModule(url).then(() => {
+    URL.revokeObjectURL(url);
+    audioProc = new AudioWorkletNode(audioCtx, 'gal-audio', {
+      numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+    });
+    audioFilter = audioCtx.createBiquadFilter();
+    audioFilter.type = 'highpass';
+    audioFilter.frequency.value = 30;   // remove PSG DC offset
+    audioFilter.Q.value = 0.7;
+    audioGain = audioCtx.createGain();
+    audioGain.gain.value = 0.5;
+    audioProc.connect(audioFilter);
+    audioFilter.connect(audioGain);
+    audioGain.connect(audioCtx.destination);
+  }).catch(err => {
+    URL.revokeObjectURL(url);
+    console.error('AudioWorklet init failed:', err);
+  });
+  return audioInitPromise;
 }
 
 function unlockAudio() {
