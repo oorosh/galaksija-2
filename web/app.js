@@ -138,10 +138,11 @@ function initAudio() {
     audioInitPromise = Promise.resolve();
     return audioInitPromise;
   }
-  const url = URL.createObjectURL(new Blob([AUDIO_WORKLET_CODE],
-    { type: 'application/javascript' }));
+  // data: URL (not blob:) works for AudioWorklet modules from file://,
+  // where the page has an opaque origin and blob: module loads are blocked.
+  const url = 'data:application/javascript,' +
+    encodeURIComponent(AUDIO_WORKLET_CODE);
   audioInitPromise = audioCtx.audioWorklet.addModule(url).then(() => {
-    URL.revokeObjectURL(url);
     audioProc = new AudioWorkletNode(audioCtx, 'gal-audio', {
       numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
     });
@@ -155,7 +156,6 @@ function initAudio() {
     audioFilter.connect(audioGain);
     audioGain.connect(audioCtx.destination);
   }).catch(err => {
-    URL.revokeObjectURL(url);
     console.error('AudioWorklet init failed:', err);
   });
   return audioInitPromise;
