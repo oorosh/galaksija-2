@@ -436,6 +436,38 @@ def main():
     check(link.has_text('WHAT?'), 'basic COLOR: rejects out-of-range colour')
 
     reset_basic()
+    type_text(link, 'HIRES 1\n')
+    link.pump(0.2)
+    check(link.flags == 0x09 and not link.has_text('WHAT?'),
+          'basic HIRES 1: colour bitmap mode', 'flags=%02x' % link.flags)
+    type_text(link, 'PIXEL 0,0,1\nPIXEL 255,207,1\n')
+    link.pump(0.4)
+    check(not link.has_text('WHAT?') and link.bitmap[0] == 0x80 and
+          link.bitmap[BITMAP_SIZE - 1] == 0x01,
+          'basic PIXEL: sets bitmap RAM bits',
+          'b0=%02x last=%02x' % (link.bitmap[0], link.bitmap[-1]))
+    type_text(link, 'LINE 0,10,15,10\n')
+    link.pump(0.4)
+    check(not link.has_text('WHAT?') and link.bitmap[10 * 32] == 0xFF and
+          link.bitmap[10 * 32 + 1] == 0xFF,
+          'basic LINE in bitmap mode: draws hi-res line')
+    type_text(link, 'CIRCLE 50,50,10\n')
+    link.pump(0.4)
+    check(not link.has_text('WHAT?') and
+          (link.bitmap[50 * 32 + 7] & 0x08) != 0,
+          'basic CIRCLE in bitmap mode: draws hi-res circle')
+    type_text(link, 'COLOR 2,14\n')
+    link.pump(0.4)
+    check(link.flags == 0x09 and link.attrs[0] == 0x2E and
+          not link.has_text('WHAT?'),
+          'basic COLOR: preserves bitmap mode',
+          'flags=%02x a0=%02x' % (link.flags, link.attrs[0]))
+    type_text(link, 'HIRES 0\n')
+    link.pump(0.3)
+    check(link.flags == 1 and not link.has_text('WHAT?'),
+          'basic HIRES 0: returns to text mode', 'flags=%02x' % link.flags)
+
+    reset_basic()
     type_text(link, '10 PRINT 42\n')
     type_text(link, 'DSAVE "TEST"\n')
     link.pump(1.0)                 # includes flash commit of dirty blocks

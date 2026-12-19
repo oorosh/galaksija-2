@@ -85,9 +85,10 @@ running unchanged by default):
   bit 2 = right-half override, bit 3 = bitmap mode). Browser renders both mono
   and colour modes plus the hi-res bitmap (`0x85` frame, 6,656 bytes when
   changed in bitmap mode).
-- Galaksija 2.0 BASIC commands (`COLOR`/`PLOT`/`LINE`/`CIRCLE`) and Z80
-  programs write the extension's mode/attributes/bitmap directly through port
-  `0x80` and `0xE000-0xFFFF`.
+- Galaksija 2.0 BASIC commands (`COLOR`/`PLOT`/`LINE`/`CIRCLE`, plus
+  `HIRES`/`PIXEL` and hi-res pixel `PLOT`/`LINE`/`CIRCLE` when bitmap mode is
+  active) and Z80 programs write the extension's mode/attributes/bitmap
+  directly through port `0x80` and `0xE000-0xFFFF`.
 
 YM2149 sound, colour, hi-res bitmap, ROM C `SOUND`/`PLAY`/`COLOR`/`PLOT`/
 `LINE`/`CIRCLE` and flash-disk storage (`DSAVE`/`DLOAD`/`DIR`/`ERASE`,

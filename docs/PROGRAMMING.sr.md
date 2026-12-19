@@ -20,7 +20,8 @@ Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
   `OUT` i BASIC 2.0 naredbama `SOUND`/`PLAY` (ROM C).
 - **ROM C / BASIC 2.0 ekstenzija**: 8 KB EPROM na `0x8000–0x9FFF`, boot
   overlay na portu `0x82`, veza komandi na `0x2BA9`; daje `SOUND`, `PLAY`,
-  `COLOR`, `PLOT`, `LINE` i `CIRCLE` (64×48 blok grafika).
+  `COLOR`, `PLOT`, `LINE` i `CIRCLE` (64×48 blok grafika i hi-res piksel
+  režim), `HIRES` i `PIXEL`.
 - **Flash-disk skladište**: portovi `0x84–0x88` i BASIC 2.0 `DSAVE`/`DLOAD`/
   `DIR`/`ERASE` (64 KB referentni disk; na RP2040 ploči opstaje između
   isključivanja napajanja).
@@ -340,6 +341,33 @@ CIRCLE 32,24,10            : REM kružnica u sredini
   naredbe ili `:` razdelnike. Pogrešni argumenti daju `WHAT?` i vraćaju na
   `READY`. Ulazi: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
   `CIRCLE 0x9C00`.
+
+### BASIC 2.0 hi-res bitmap naredbe (ROM C)
+
+```basic
+HIRES 1                  : REM prebaci na hi-res bitmapu u boji (port 0x80 = 9)
+COLOR 0,15               : REM crna pozadina / papirna prednja (čuva bitmap režim)
+PIXEL 10,10,1            : REM upali piksel x=10,y=10 (x 0..255, y 0..207)
+PIXEL 10,10,0            : REM ugasi taj piksel
+PLOT 20,20,1             : REM u bitmap režimu PLOT = PIXEL
+LINE 0,0,255,207         : REM hi-res Bresenham linija, upaljuje piksele
+CIRCLE 128,104,40        : REM hi-res midpoint kružnica (r 0..207)
+HIRES 0                  : REM vrati tekstualni/blok režim
+```
+
+- `HIRES n`: `0` = tekst/blok režim u boji (port `0x80 = 1`), `1` = hi-res
+  bitmap režim u boji (port `0x80 = 9`). Pogrešne vrednosti daju `WHAT?`.
+- `PIXEL x,y,c`: upisuje piksel u bitmap RAM (`0xE600–0xFFFF`) koristeći
+  boje primarne ćelije atributa `(bg, fg)`; `c` = 1 upali, 0 ugasi. Radi u
+  oba režima bez promene porta `0x80`. Pogrešni `x`/`y`/`c` daju `WHAT?`.
+- Dok je bitmap režim aktivan (port `0x80` bit 3 = 1), `PLOT x,y,c` se
+  ponaša kao `PIXEL`; `LINE x1,y1,x2,y2` i `CIRCLE x,y,r` prelaze na hi-res
+  koordinate piksela `x` 0–255, `y` 0–207, `r` 0–207 i upaljuju piksele
+  (kružnice se isecaju na ivicama ekrana). Sa bitom 3 = 0 sve tri zadržavaju
+  postojeće ponašanje 64×48 blok grafike.
+- `COLOR bg,fg` čuva bit 3, pa menja boje hi-res ćelija bez izlaska iz
+  bitmap režima.
+- Ulazi: `HIRES 0x8430`, `PIXEL 0x8434`.
 
 ### Flash-disk skladište (R9/R11, ROM C)
 

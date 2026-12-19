@@ -42,6 +42,8 @@ DSAVE_CMD = 0x8420
 DLOAD_CMD = 0x8424
 DIR_CMD = 0x8428
 ERASE_CMD = 0x842C
+HIRES_CMD = 0x8430
+PIXEL_CMD = 0x8434
 DISK_CODE = 0x8440
 MASK_TABLE = 0x9E00
 Y_TABLE = 0x9F00
@@ -180,6 +182,7 @@ class Asm:
     def ei(self): self.emit(0xFB)
     # extended helpers for graphics/storage commands
     def ld_a_c(self): self.emit(0x79)
+    def ld_e_c(self): self.emit(0x59)
     def ld_b_a(self): self.emit(0x47)
     def ld_c_a(self): self.emit(0x4F)
     def ld_b_c(self): self.emit(0x41)
@@ -191,6 +194,7 @@ class Asm:
     def ld_ind_hl_a(self): self.emit(0x77)
     def ld_ind_hl_e(self): self.emit(0x73)
     def ld_a_ind_hl(self): self.emit(0x7E)
+    def and_ind_hl(self): self.emit(0xA6)
     def add_a_b(self): self.emit(0x80)
     def add_a_c(self): self.emit(0x81)
     def add_a_e(self): self.emit(0x83)
@@ -202,6 +206,8 @@ class Asm:
     def neg(self): self.emit(0xED, 0x44)
     def cpl(self): self.emit(0x2F)
     def srl_a(self): self.emit(0xCB, 0x3F)
+    def sla_e(self): self.emit(0xCB, 0x23)
+    def rl_d(self): self.emit(0xCB, 0x12)
     def bit7_a(self): self.emit(0xCB, 0x7F)
     def sbc_hl_de(self): self.emit(0xED, 0x52)
     def inc_a(self): self.emit(0x3C)
@@ -365,6 +371,7 @@ def build():
     for kw, page, off in ((b"SOUND", 1, 0x00), (b"PLAY", 2, 0x00),
                           (b"COLOR", 4, 0x00), (b"PLOT", 5, 0x00),
                           (b"LINE", 6, 0x00), (b"CIRCLE", 7, 0x00),
+                          (b"HIRES", 1, 0x30), (b"PIXEL", 1, 0x34),
                           (b"DSAVE", 1, 0x20), (b"DLOAD", 1, 0x24),
                           (b"DIR", 1, 0x28), (b"ERASE", 1, 0x2C)):
         a.emit(*kw)
@@ -387,6 +394,8 @@ def build():
     a.at(DLOAD_CMD); a.jp_nn("dload_cmd")
     a.at(DIR_CMD);   a.jp_nn("dir_cmd")
     a.at(ERASE_CMD); a.jp_nn("erase_cmd")
+    a.at(HIRES_CMD); a.jp_nn("hires_cmd")
+    a.at(PIXEL_CMD); a.jp_nn("pixel_cmd")
 
     # Shared storage frame (32 bytes allocated below saved IX/DE):
     #   +0..7   parsed uppercase space-padded filename (8 B)
@@ -1037,8 +1046,10 @@ def build():
     a.add_a_a(); a.add_a_a(); a.add_a_a(); a.add_a_a()
     a.or_l()                    # (fg<<4)|fg
     a.ld_e_a()                  # E = secondary attr
-    a.ld_a_n(1)
-    a.out_n_a(0x80)             # colour mode on, 3-band/right-half off
+    a.in_a_n(0x80)
+    a.and_n(0x08)               # preserve hi-res bitmap bit 3
+    a.or_n(0x01)                # colour on, 3-band/right-half off
+    a.out_n_a(0x80)
     a.ld_hl_nn(0xE000)
     a.ld_bc_nn(512)
     a.label("color_l1")
@@ -1079,9 +1090,129 @@ def build():
     a.pop_bc()
     a.jp_nn(0x078F)
 
+    # --- HIRES on/off (page 1 stub, code in page 4 free space) -----------
+    a.label("hires_cmd")
+    a.pop_af()
+    a.rst8()                    # 0/1 -> HL
+    a.ld_a_h()
+    a.or_a()
+    a.jp_nz("hires_err")
+    a.ld_a_l()
+    a.cp_n(2)
+    a.jp_nc("hires_err")
+    a.or_a()
+    a.jr_z("hires_off")
+    a.ld_a_n(9)                 # colour + hi-res bitmap mode
+    a.jr_nn("hires_out")
+    a.label("hires_off")
+    a.ld_a_n(1)                 # colour text mode
+    a.label("hires_out")
+    a.out_n_a(0x80)
+    a.rst30()
+    a.label("hires_err")
+    a.jp_nn(0x078F)
+
+    # --- PIXEL x,y,c (hi-res bitmap pixel, also PLOT in bitmap mode) ------
+    a.label("pixel_cmd")
+    a.pop_af()
+    a.label("pixel_parse")
+    a.push_ix()
+    a.rst8()                    # x 0..255
+    a.ld_a_h()
+    a.or_a()
+    a.jp_nz("pixel_err0")
+    a.push_hl()
+    a.call_nn(0x0005)           # y 0..207
+    a.ld_a_h()
+    a.or_a()
+    a.jp_nz("pixel_err1")
+    a.ld_a_l()
+    a.cp_n(208)
+    a.jp_nc("pixel_err1")
+    a.push_hl()
+    a.call_nn(0x0005)           # c 0/1
+    a.ld_a_h()
+    a.or_a()
+    a.jp_nz("pixel_err2")
+    a.ld_a_l()
+    a.cp_n(2)
+    a.jp_nc("pixel_err2")
+    a.ld_a_l()
+    a.or_a()
+    a.push_de(); a.pop_ix()     # IX = BASIC text pointer
+    a.jr_z("pixel_clear")
+    a.pop_de()
+    a.pop_bc()
+    a.ld_b_c()
+    a.ld_c_e()
+    a.call_nn("hr_set")
+    a.push_ix(); a.pop_de(); a.pop_ix()
+    a.rst30()
+    a.label("pixel_clear")
+    a.pop_de()
+    a.pop_bc()
+    a.ld_b_c()
+    a.ld_c_e()
+    a.call_nn("hr_clr")
+    a.push_ix(); a.pop_de(); a.pop_ix()
+    a.rst30()
+    a.label("pixel_err0")
+    a.pop_ix()
+    a.jp_nn(0x078F)
+    a.label("pixel_err1")
+    a.pop_bc(); a.pop_ix()
+    a.jp_nn(0x078F)
+    a.label("pixel_err2")
+    a.pop_bc(); a.pop_bc(); a.pop_ix()
+    a.jp_nn(0x078F)
+
+    # hi-res bitmap byte address/mask helpers: input B=x, C=y.
+    a.label("hr_addr")
+    a.ld_a_b()
+    a.srl_a(); a.srl_a(); a.srl_a()   # x>>3
+    a.ld_e_a()
+    a.ld_d_n(0)
+    a.ld_hl_nn(0xE600)
+    a.add_hl_de()
+    a.ld_e_c()                  # y
+    a.ld_d_n(0)
+    for _ in range(5):
+        a.sla_e()
+        a.rl_d()                # DE = y*32
+    a.add_hl_de()
+    a.push_hl()                 # save address
+    a.ld_a_b()
+    a.and_n(7)
+    a.ld_e_a()
+    a.ld_d_n(0)
+    a.ld_hl_nn("hr_masks")
+    a.add_hl_de()
+    a.ld_a_ind_hl()             # A = pixel bit mask
+    a.pop_hl()                  # HL = bitmap address
+    a.ret()
+
+    a.label("hr_set")
+    a.call_nn("hr_addr")
+    a.or_ind_hl()
+    a.ld_ind_hl_a()
+    a.ret()
+
+    a.label("hr_clr")
+    a.call_nn("hr_addr")
+    a.cpl()
+    a.and_ind_hl()
+    a.ld_ind_hl_a()
+    a.ret()
+
+    a.label("hr_masks")
+    a.emit(0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01)
+
     # --- PLOT x,y,c (page 5, 0x9400) -------------------------------------
     a.at(PLOT_CMD)
     a.pop_af()
+    a.in_a_n(0x80)
+    a.and_n(0x08)
+    a.jp_nz("pixel_parse")      # bitmap mode: PLOT = hi-res PIXEL
     a.push_ix()                 # save original IX
     a.rst8()                    # x
     a.ld_a_h(); a.or_a(); a.jp_nz("plot_err0")
@@ -1128,6 +1259,9 @@ def build():
     # +24 y1, +26 x1.
     a.at(LINE_CMD)
     a.pop_af()
+    a.in_a_n(0x80)
+    a.and_n(0x08)
+    a.jp_nz("hline_cmd")        # bitmap mode: hi-res pixel LINE
     a.rst8()                    # x1
     a.ld_a_h(); a.or_a(); a.jp_nz("line_err0")
     a.ld_a_l(); a.cp_n(64); a.jp_nc("line_err0")
@@ -1230,11 +1364,235 @@ def build():
     a.label("line_err2"); a.pop_bc(); a.pop_bc(); a.jp_nn(0x078F)
     a.label("line_err3"); a.pop_bc(); a.pop_bc(); a.pop_bc(); a.jp_nn(0x078F)
 
+    # --- Hi-res LINE/CIRCLE handlers (page 4 free space before page 7) ---
+    a.label("hline_cmd")
+    a.rst8()                    # x1 0..255
+    a.ld_a_h(); a.or_a(); a.jp_nz("hline_err0")
+    a.push_hl()
+    a.call_nn(0x0005)           # y1 0..207
+    a.ld_a_h(); a.or_a(); a.jp_nz("hline_err1")
+    a.ld_a_l(); a.cp_n(208); a.jp_nc("hline_err1")
+    a.push_hl()
+    a.call_nn(0x0005)           # x2 0..255
+    a.ld_a_h(); a.or_a(); a.jp_nz("hline_err2")
+    a.push_hl()
+    a.call_nn(0x0005)           # y2 0..207
+    a.ld_a_h(); a.or_a(); a.jp_nz("hline_err3")
+    a.ld_a_l(); a.cp_n(208); a.jp_nc("hline_err3")
+    a.push_hl()
+    a.push_de()
+    a.push_ix()
+    a.ld_hl_nn(0xFFF0)
+    a.add_hl_sp()
+    a.ld_sp_hl()
+    a.ld_hl_nn(0)
+    a.add_hl_sp()
+    a.push_hl()
+    a.pop_ix()
+    a.ld_a_ix(26); a.ld_ix_a(0)
+    a.ld_a_ix(24); a.ld_ix_a(1)
+    a.ld_a_ix(22); a.ld_ix_a(2)
+    a.ld_a_ix(20); a.ld_ix_a(3)
+    a.ld_a_ix(2)
+    a.sub_ix(0)
+    a.jr_nc("hline_dx_pos")
+    a.neg()
+    a.ld_ix_a(4)
+    a.ld_a_n(0xFF); a.ld_ix_a(6)
+    a.jr_nn("hline_dx_done")
+    a.label("hline_dx_pos")
+    a.ld_ix_a(4)
+    a.ld_a_n(1); a.ld_ix_a(6)
+    a.label("hline_dx_done")
+    a.ld_a_ix(3)
+    a.sub_ix(1)
+    a.jr_nc("hline_dy_pos")
+    a.neg()
+    a.ld_ix_a(5)
+    a.ld_a_n(0xFF); a.ld_ix_a(7)
+    a.jr_nn("hline_dy_done")
+    a.label("hline_dy_pos")
+    a.ld_ix_a(5)
+    a.ld_a_n(1); a.ld_ix_a(7)
+    a.label("hline_dy_done")
+    a.ld_a_ix(4)
+    a.sub_ix(5)
+    a.ld_ix_a(8)
+    a.label("hline_loop")
+    a.ld_a_ix(0); a.ld_b_a()
+    a.ld_a_ix(1); a.ld_c_a()
+    a.call_nn("hr_set")
+    a.ld_a_ix(0); a.cp_ix(2)
+    a.jr_nz("hline_step")
+    a.ld_a_ix(1); a.cp_ix(3)
+    a.jp_z("hline_done")
+    a.label("hline_step")
+    a.ld_a_ix(8)
+    a.add_a_a()
+    a.ld_ix_a(10)
+    a.ld_a_ix(10)
+    a.add_a_ix(5)
+    a.or_a()
+    a.jr_z("hline_cond2")
+    a.bit7_a()
+    a.jr_nz("hline_cond2")
+    a.ld_a_ix(8)
+    a.sub_ix(5)
+    a.ld_ix_a(8)
+    a.ld_a_ix(0)
+    a.add_a_ix(6)
+    a.ld_ix_a(0)
+    a.label("hline_cond2")
+    a.ld_a_ix(10)
+    a.sub_ix(4)
+    a.bit7_a()
+    a.jp_z("hline_loop")
+    a.ld_a_ix(8)
+    a.add_a_ix(4)
+    a.ld_ix_a(8)
+    a.ld_a_ix(1)
+    a.add_a_ix(7)
+    a.ld_ix_a(1)
+    a.jp_nn("hline_loop")
+    a.label("hline_done")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(16); a.add_hl_de(); a.ld_sp_hl()
+    a.pop_ix()
+    a.pop_de()
+    a.ld_hl_nn(8); a.add_hl_sp(); a.ld_sp_hl()
+    a.rst30()
+    a.label("hline_err0"); a.jp_nn(0x078F)
+    a.label("hline_err1"); a.pop_bc(); a.jp_nn(0x078F)
+    a.label("hline_err2"); a.pop_bc(); a.pop_bc(); a.jp_nn(0x078F)
+    a.label("hline_err3"); a.pop_bc(); a.pop_bc(); a.pop_bc(); a.jp_nn(0x078F)
+
+    a.label("hcirc_cmd")
+    a.rst8()                    # x 0..255
+    a.ld_a_h(); a.or_a(); a.jp_nz("hcirc_err0")
+    a.push_hl()
+    a.call_nn(0x0005)           # y 0..207
+    a.ld_a_h(); a.or_a(); a.jp_nz("hcirc_err1")
+    a.ld_a_l(); a.cp_n(208); a.jp_nc("hcirc_err1")
+    a.push_hl()
+    a.call_nn(0x0005)           # r 0..207
+    a.ld_a_h(); a.or_a(); a.jp_nz("hcirc_err2")
+    a.ld_a_l(); a.cp_n(208); a.jp_nc("hcirc_err2")
+    a.push_hl()
+    a.push_de()
+    a.push_ix()
+    a.ld_hl_nn(0xFFF0)
+    a.add_hl_sp()
+    a.ld_sp_hl()
+    a.ld_hl_nn(0)
+    a.add_hl_sp()
+    a.push_hl()
+    a.pop_ix()
+    a.xor_a()
+    a.ld_ix_a(0)
+    a.ld_a_ix(20); a.ld_ix_a(1)
+    a.ld_hl_nn(3)
+    a.ld_a_ix(20)
+    a.add_a_a()
+    a.ld_e_a()
+    a.ld_d_n(0)
+    a.sbc_hl_de()
+    a.push_hl()
+    a.pop_de()
+    a.ld_a_e(); a.ld_ix_a(2)
+    a.ld_a_d(); a.ld_ix_a(3)
+    a.label("hcirc_loop")
+    a.ld_a_ix(1)
+    a.sub_ix(0)
+    a.jr_c("hcirc_done")
+    a.ld_a_ix(0); a.ld_ix_a(4)
+    a.ld_a_ix(1); a.ld_ix_a(5)
+    a.call_nn("hcircle_4")
+    a.ld_a_ix(1); a.ld_ix_a(4)
+    a.ld_a_ix(0); a.ld_ix_a(5)
+    a.call_nn("hcircle_4")
+    a.ld_a_ix(3)
+    a.bit7_a()
+    a.jr_nz("hcirc_dneg")
+    a.ld_a_ix(0)
+    a.sub_ix(1)
+    a.ld_l_a()
+    a.ld_h_n(0)
+    a.bit7_a()
+    a.jr_z("hcirc_ext_ok")
+    a.ld_h_n(0xFF)
+    a.label("hcirc_ext_ok")
+    a.add_hl_hl()
+    a.add_hl_hl()
+    a.ld_de_nn(10)
+    a.add_hl_de()
+    a.push_hl()
+    a.pop_de()
+    a.ld_l_ix(2); a.ld_h_ix(3)
+    a.add_hl_de()
+    a.push_hl(); a.pop_de()
+    a.ld_a_e(); a.ld_ix_a(2)
+    a.ld_a_d(); a.ld_ix_a(3)
+    a.ld_a_ix(1); a.dec_a(); a.ld_ix_a(1)
+    a.jr_nn("hcirc_nextx")
+    a.label("hcirc_dneg")
+    a.ld_a_ix(0)
+    a.add_a_a(); a.add_a_a()
+    a.ld_e_a(); a.ld_d_n(0)
+    a.ld_l_ix(2); a.ld_h_ix(3)
+    a.add_hl_de()
+    a.ld_de_nn(6); a.add_hl_de()
+    a.push_hl(); a.pop_de()
+    a.ld_a_e(); a.ld_ix_a(2)
+    a.ld_a_d(); a.ld_ix_a(3)
+    a.label("hcirc_nextx")
+    a.ld_a_ix(0); a.inc_a(); a.ld_ix_a(0)
+    a.jp_nn("hcirc_loop")
+    a.label("hcirc_done")
+    a.push_ix(); a.pop_hl()
+    a.ld_de_nn(16); a.add_hl_de(); a.ld_sp_hl()
+    a.pop_ix()
+    a.pop_de()
+    a.ld_hl_nn(6); a.add_hl_sp(); a.ld_sp_hl()
+    a.rst30()
+    a.label("hcirc_err0"); a.jp_nn(0x078F)
+    a.label("hcirc_err1"); a.pop_bc(); a.jp_nn(0x078F)
+    a.label("hcirc_err2"); a.pop_bc(); a.pop_bc(); a.jp_nn(0x078F)
+
+    # hcircle_4: clipped hi-res circle quadrant points (dx/dy in +4/+5,
+    # centre in +24/+22); unsigned 8-bit x/y range checks with carry/borrow.
+    a.label("hcircle_4")
+    for idx, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
+        skip = "hc4_skip_%d" % idx
+        a.ld_a_ix(24)
+        if sx > 0:
+            a.add_a_ix(4)
+            a.jr_c(skip)
+        else:
+            a.sub_ix(4)
+            a.jr_c(skip)
+        a.ld_b_a()
+        a.ld_a_ix(22)
+        if sy > 0:
+            a.add_a_ix(5)
+            a.jr_c(skip)
+        else:
+            a.sub_ix(5)
+            a.jr_c(skip)
+        a.cp_n(208)
+        a.jr_nc(skip)
+        a.ld_c_a()
+        a.call_nn("hr_set")
+        a.label(skip)
+    a.ret()
+
     # --- CIRCLE x,y,r (page 7, 0x9C00) -----------------------------------
     # IX frame: +0 x, +1 y, +2 d_lo, +3 d_hi, +4 dx, +5 dy;
     # +16 saved IX, +18 saved DE, +20 r, +22 y, +24 x.
     a.at(CIRCLE_CMD)
     a.pop_af()
+    a.in_a_n(0x80)
+    a.and_n(0x08)
+    a.jp_nz("hcirc_cmd")        # bitmap mode: hi-res pixel CIRCLE
     a.rst8()                    # x
     a.ld_a_h(); a.or_a(); a.jp_nz("circ_err0")
     a.ld_a_l(); a.cp_n(64); a.jp_nc("circ_err0")

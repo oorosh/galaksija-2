@@ -72,8 +72,11 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   `0xA0|page`, offset; dispatcher maps to `0x8000+page*0x400+offset`);
   unmatched keywords go to ROM B `0x100F`. Entries: `SOUND` `0x8400`, `PLAY`
   `0x8800`, `COLOR` `0x9000`, `PLOT` `0x9400`, `LINE` `0x9800`, `CIRCLE`
-  `0x9C00`; helpers `0x8E00`, 65-note period table `0x8C00`, mixer masks
-  `0x8D00`, block masks `0x9E00` (256-aligned), block Y table `0x9F00`.
+  `0x9C00`, `HIRES` `0x8430`, `PIXEL` `0x8434`; helpers `0x8E00`, 65-note
+  period table `0x8C00`, mixer masks `0x8D00`, block masks `0x9E00`
+  (256-aligned), block Y table `0x9F00`. In bitmap mode (port 0x80 bit 3)
+  `PLOT`/`LINE`/`CIRCLE` switch to hi-res pixel semantics (x 0-255, y 0-207,
+  r 0-207); `COLOR` preserves bit 3.
   Handlers must preserve IX and the BASIC DE text pointer across `RST $30`
   (a mismatch makes BASIC print `WHAT?` after an otherwise successful
   command). Original ROM A/B binaries stay untouched; running Z80 tests must

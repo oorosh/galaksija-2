@@ -259,10 +259,16 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
 - **Implemented ROM C commands:**
   - `SOUND reg,data`, `PLAY channel,note,duration` — sound semantics in §3.
     Entry points `0x8400` (`SOUND`) and `0x8800` (`PLAY`).
-  - `COLOR bg,fg` — `bg`/`fg` 0–15. Writes port `0x80 = 1` (colour on,
-    3-band/right-half off), fills primary attributes with `(bg<<4)|fg`,
+  - `COLOR bg,fg` — `bg`/`fg` 0–15. Writes port `0x80 = (old & 8) | 1`
+    (colour on, 3-band/right-half off, preserving hi-res bitmap bit 3), fills
+    primary attributes with `(bg<<4)|fg`,
     secondary with `(fg<<4)|fg`, tertiary with low nibble `fg` (high nibble
     0), across all 512 cells. Entry `0x9000`.
+  - `HIRES n` — `n` 0/1: writes port `0x80 = 1` (text) or `0x09` (colour +
+    hi-res bitmap mode); invalid values print `WHAT?`. Entry stub `0x8430`.
+  - `PIXEL x,y,c` — hi-res bitmap pixel (`x` 0–255, `y` 0–207, `c` 1 set /
+    0 clear) at `0xE600 + y*32 + (x>>3)`, bit `7-(x&7)`; works in either
+    mode without changing port `0x80`. Entry stub `0x8434`.
   - `PLOT x,y,c` and block-graphics commands use the **64×48 block grid**
     (`x` 0–63 left-right, `y` 0–47 top-bottom) on top of the 32×16 character
     cells: cell column `x/2`, cell row `y/3`, block bit
@@ -270,11 +276,15 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
     2=middle-left, 3=middle-right, 4=bottom-left, 5=bottom-right). Non-block
     cells are normalised to `0x80` before editing. `PLOT x,y,c` sets the
     block for `c = 1` or clears it for `c = 0`; out-of-range arguments print
-    `WHAT?`. Entry `0x9400`.
+    `WHAT?`. Entry `0x9400`. While port `0x80` bit 3 = 1, `PLOT` behaves
+    like `PIXEL x,y,c` with hi-res bounds.
   - `LINE x1,y1,x2,y2` — Bresenham line on the 64×48 block grid, setting
-    blocks on. Entry `0x9800`.
+    blocks on. Entry `0x9800`. While bit 3 = 1, Bresenham pixel line on the
+    hi-res bitmap (`x` 0–255, `y` 0–207), setting pixels on.
   - `CIRCLE x,y,r` — midpoint circle outline on the 64×48 block grid,
     `r` 0–47, clipped at screen edges, setting blocks on. Entry `0x9C00`.
+    While bit 3 = 1, midpoint pixel circle on the hi-res bitmap
+    (`x` 0–255, `y` 0–207, `r` 0–207), clipped, setting pixels on.
   - All graphics commands validate integer arguments and print `WHAT?` on
     error while returning cleanly to BASIC (DE text pointer and IX arithmetic
     stack pointer preserved across `RST $30`).

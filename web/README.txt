@@ -14,9 +14,10 @@ How to use:
    register write) and PLAY channel,note,duration (channel 0-2, MIDI 31-95,
    50 Hz ticks; mutes after duration), plus colour mode on port 0x80,
    attribute RAM 0xE000-0xE5FF, hi-res bitmap mode (port 0x80 bit 3,
-   bitmap RAM 0xE600-0xFFFF), flash disk DSAVE/DLOAD/DIR/ERASE, and
-   block-graphics commands COLOR bg,fg, PLOT x,y,c, LINE x1,y1,x2,y2 and
-   CIRCLE x,y,r on the 64x48 block grid (see PROGRAMMING.HTML).
+   bitmap RAM 0xE600-0xFFFF; BASIC HIRES/PIXEL plus bitmap-mode PLOT/LINE/
+   CIRCLE), flash disk DSAVE/DLOAD/DIR/ERASE, and block-graphics commands
+   COLOR bg,fg, PLOT x,y,c, LINE x1,y1,x2,y2 and CIRCLE x,y,r on the 64x48
+   block grid (see PROGRAMMING.HTML).
 4. Use LOAD .GTP to load tape programs. The SOFTWARE folder on this drive
    contains 57 classic Galaksija .gtp programs plus AYTEST.GTP,
    BitmapDemo.gtp, JumpingJack2.gtp, TetrisPlus2.gtp and FlappyBird2.gtp.

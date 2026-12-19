@@ -85,7 +85,9 @@ Detailed hardware/register decisions live in `docs/SPEC.md`.
   ROM B and redirects the RAM BASIC command link at `0x2BA9` to its
   dispatcher, which chains to ROM B for unknown keywords. Implemented:
   `SOUND`/`PLAY` (R8), `COLOR`, `PLOT`, `LINE`, `CIRCLE` (colour + 64×48
-  block graphics), and `DSAVE`, `DLOAD`, `DIR`, `ERASE` (R9 flash disk).
+  block graphics, switching to hi-res pixel coordinates while bitmap mode
+  is active), `HIRES` and `PIXEL` (hi-res bitmap mode), and `DSAVE`,
+  `DLOAD`, `DIR`, `ERASE` (R9 flash disk).
 - **R12 — Keyboard.** The 54-key matrix remains the hardware standard. PS/2 or
   USB keyboard interfaces in any hardware/emulator build map to the same
   matrix codes.

@@ -20,7 +20,8 @@ hardware-visible feature.
   `SOUND`/`PLAY` commands (ROM C).
 - **ROM C / BASIC 2.0 extension**: 8 KB EPROM at `0x8000–0x9FFF`, boot
   overlay on port `0x82`, command link hooked at `0x2BA9`; provides `SOUND`,
-  `PLAY`, `COLOR`, `PLOT`, `LINE` and `CIRCLE` (64×48 block graphics).
+  `PLAY`, `COLOR`, `PLOT`, `LINE`, `CIRCLE` (64×48 block graphics and hi-res
+  pixel mode), `HIRES` and `PIXEL`.
 - **Flash-disk storage**: ports `0x84–0x88` and BASIC 2.0 `DSAVE`/`DLOAD`/
   `DIR`/`ERASE` (64 KB reference disk; persists across power cycles on the
   RP2040 board).
@@ -339,6 +340,34 @@ CIRCLE 32,24,10            : REM circle outline in the middle
   separators. Invalid arguments print `WHAT?` and return to `READY`.
   Handler entries: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
   `CIRCLE 0x9C00`.
+
+### BASIC 2.0 hi-res bitmap commands (ROM C)
+
+```basic
+HIRES 1                  : REM switch to colour hi-res bitmap (port 0x80 = 9)
+COLOR 0,15               : REM black background / paper fg (keeps bitmap mode)
+PIXEL 10,10,1            : REM set pixel at x=10,y=10 (x 0..255, y 0..207)
+PIXEL 10,10,0            : REM clear that pixel
+PLOT 20,20,1             : REM in bitmap mode PLOT = PIXEL
+LINE 0,0,255,207         : REM hi-res Bresenham line, sets pixels on
+CIRCLE 128,104,40        : REM hi-res midpoint circle outline (r 0..207)
+HIRES 0                  : REM return to text/block mode
+```
+
+- `HIRES n`: `0` = colour text/block mode (port `0x80 = 1`), `1` = colour
+  hi-res bitmap mode (port `0x80 = 9`). Invalid values print `WHAT?`.
+- `PIXEL x,y,c`: writes a pixel in bitmap RAM (`0xE600–0xFFFF`) using the
+  primary attribute cell `(bg, fg)` colours; `c` = 1 set, 0 clear. Works in
+  either display mode without changing port `0x80`. Invalid `x`/`y`/`c`
+  print `WHAT?`.
+- While bitmap mode is active (port `0x80` bit 3 = 1), `PLOT x,y,c` behaves
+  like `PIXEL`; `LINE x1,y1,x2,y2` and `CIRCLE x,y,r` switch to hi-res pixel
+  coordinates `x` 0–255, `y` 0–207, `r` 0–207 and set pixels on (circles are
+  clipped at screen edges). With bit 3 = 0 all three keep their existing
+  64×48 block-graphics behaviour.
+- `COLOR bg,fg` preserves bitmap bit 3, so it recolours hi-res cells without
+  leaving bitmap mode.
+- Entry stubs: `HIRES 0x8430`, `PIXEL 0x8434`.
 
 ### Flash-disk storage (R9/R11, ROM C)
 

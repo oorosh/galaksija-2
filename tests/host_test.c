@@ -578,6 +578,68 @@ static void test_basic_gfx(void) {
     check(screen_has("WHAT?"), "romc: BASIC COLOR rejects out-of-range colour");
 }
 
+static void test_basic_bitmap(void) {
+    boot();
+    type_text("HIRES 1\n");
+    frames(10);
+    check(gal_color_mode() == 0x09 && !screen_has("WHAT?"),
+          "romc: BASIC HIRES 1 enables colour bitmap mode");
+    type_text("PIXEL 0,0,1\nPIXEL 255,207,1\nPIXEL 1,0,1\nPIXEL 0,0,0\n");
+    frames(20);
+    check(!screen_has("WHAT?") && gal_bitmap()[0] == 0x40 &&
+          gal_bitmap()[GAL_BITMAP_SIZE - 1] == 0x01,
+          "romc: BASIC PIXEL set/clear bit layout");
+    type_text("COLOR 2,14\n");
+    frames(10);
+    check(gal_color_mode() == 0x09 && gal_attrs()[0] == 0x2E &&
+          gal_attrs2()[0] == 0xEE && gal_attrs3()[0] == 0x0E &&
+          !screen_has("WHAT?"),
+          "romc: BASIC COLOR preserves bitmap mode bit 3");
+    type_text("PLOT 7,5,1\n");
+    frames(10);
+    check(!screen_has("WHAT?") && gal_bitmap()[5 * 32] == 0x01,
+          "romc: BASIC PLOT in bitmap mode sets hi-res pixel");
+    type_text("LINE 0,10,15,10\n");
+    frames(10);
+    check(!screen_has("WHAT?") && gal_bitmap()[10 * 32] == 0xFF &&
+          gal_bitmap()[10 * 32 + 1] == 0xFF,
+          "romc: BASIC LINE in bitmap mode draws hi-res pixels");
+    type_text("CIRCLE 50,50,10\n");
+    frames(10);
+    check(!screen_has("WHAT?") &&
+          (gal_bitmap()[50 * 32 + (60 >> 3)] & (0x80 >> (60 & 7))) != 0,
+          "romc: BASIC CIRCLE in bitmap mode draws hi-res pixels");
+    type_text("CIRCLE 2,2,10\n");
+    frames(10);
+    check(!screen_has("WHAT?") &&
+          (gal_bitmap()[2 * 32 + (246 >> 3)] & (0x80 >> (246 & 7))) == 0,
+          "romc: BASIC CIRCLE in bitmap mode clips off-screen pixels");
+    type_text("HIRES 0\n");
+    frames(10);
+    check(gal_color_mode() == 1 && !screen_has("WHAT?"),
+          "romc: BASIC HIRES 0 returns to text mode");
+    boot();
+    type_text("HIRES 2\n");
+    frames(10);
+    check(screen_has("WHAT?"), "romc: BASIC HIRES rejects invalid argument");
+    boot();
+    type_text("PIXEL 256,0,1\n");
+    frames(10);
+    check(screen_has("WHAT?"), "romc: BASIC PIXEL rejects x > 255");
+    boot();
+    type_text("PIXEL 0,208,1\n");
+    frames(10);
+    check(screen_has("WHAT?"), "romc: BASIC PIXEL rejects y > 207");
+    boot();
+    type_text("PIXEL 0,0,2\n");
+    frames(10);
+    check(screen_has("WHAT?"), "romc: BASIC PIXEL rejects c > 1");
+    boot();
+    type_text("HIRES 1\nLINE 0,0,255,207\n");
+    frames(10);
+    check(!screen_has("WHAT?"), "romc: BASIC hi-res LINE accepts 0..255/0..207");
+}
+
 static void test_disk(void) {
     gal_disk_format();
     boot();
@@ -703,6 +765,7 @@ int main(int argc, char **argv) {
     test_bitmap_demo();
     test_basic_romc();
     test_basic_gfx();
+    test_basic_bitmap();
     test_disk();
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures,
            failures == 1 ? "" : "s");
