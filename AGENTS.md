@@ -111,9 +111,9 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   when bit3 active and bitmap changed). CDC TX buffer is 8192. LED state
   follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
-  (320 KiB FAT12, web app + `SOFTWARE/` 61 GTPs with LFN: 57 classics plus
-  `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`, `FlappyBird2.gtp`;
-  also `SOFTWARE 2.0/` with the four 2.0-only programs).
+  (320 KiB FAT12, web app + `SOFTWARE/` 62 GTPs with LFN: 57 classics plus
+  `AYTEST.GTP`, `BitmapDemo.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`,
+  `FlappyBird2.gtp`; also `SOFTWARE 2.0/` with the five 2.0-only programs).
 - Web `Load .GTP` parser supports modern multi-block and legacy single-block
   formats; checksum-only blocks allowed (dummy byte optional). Warm-start ACK
   was a past bug — keep ACKing both `WRITE_MEM` and `WARM_START`.
@@ -150,7 +150,8 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   title/start/colour/SFX/crash/retry/BRK, the emitted colour/sound/ROM-C/
   graphics/disk conformance `.gtp` programs, and hardware BASIC 2.0
   commands (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`DSAVE`/`DLOAD`/
-  `DIR`/`ERASE`). Run after flashing `firmware/`.
+  `DIR`/`ERASE`) and `BitmapDemo.gtp` (bitmap + BRK exit). Run after flashing
+  `firmware/`.
 - When adding hardware-visible features: update `docs/SPEC.md` and
   `docs/REQUIREMENTS.md` first, add a Z80 conformance program to
   `tests/host_test.c` (`conf_*` + a check), and keep the Galaksija 1

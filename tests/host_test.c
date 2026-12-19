@@ -513,6 +513,28 @@ static void test_bitmap(void) {
           "bitmap: primary attribute plane still writable");
 }
 
+static void test_bitmap_demo(void) {
+    boot();
+    check(load_gtp("assets/software/BitmapDemo.gtp"),
+          "bitmap demo: BitmapDemo.gtp parses and loads");
+    gal_warm_start();
+    frames(20);
+    type_text("RUN\n");
+    frames(50);
+    check(gal_color_mode() == 0x09, "bitmap demo: enables colour bitmap mode");
+    check(gal_bitmap()[0] == 0xAA &&
+          gal_bitmap()[GAL_BITMAP_SIZE - 1] == 0x55,
+          "bitmap demo: checkerboard fills bitmap RAM");
+    check(gal_attrs()[0] == 0x08 && gal_attrs()[7 * 32 + 9] == 0x0F,
+          "bitmap demo: colour bands and text row attrs");
+    check(gal_bitmap()[(7 * 13 + 3) * 32 + 9] == 0x1E,
+          "bitmap demo: title glyph drawn in bitmap");
+    press(49, 0);                             // BRK exits
+    frames(20);
+    check(gal_color_mode() == 1 && gal_attrs()[0] == 0x0F && screen_has("READY"),
+          "bitmap demo: BRK exits, restores text mode/attrs");
+}
+
 static void test_basic_gfx(void) {
     boot();
     type_text("COLOR 2,14\n");
@@ -678,6 +700,7 @@ int main(int argc, char **argv) {
     test_romc();
     test_gfx_romc();
     test_bitmap();
+    test_bitmap_demo();
     test_basic_romc();
     test_basic_gfx();
     test_disk();

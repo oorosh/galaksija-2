@@ -380,10 +380,14 @@ ERASE "HELLO"              : REM remove directory entry
 ### Loading `.gtp`
 - In the browser TV: **Load .GTP**, choose a file from
   `GALAKSIJA2/SOFTWARE/` (57 classic programs + `AYTEST.GTP` sound test +
-  `JumpingJack2.gtp` / `TetrisPlus2.gtp` colour+sound remakes +
-  `FlappyBird2.gtp` included) or `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only
-  `AYTEST.GTP`, `JumpingJack2.gtp`, `TetrisPlus2.gtp` and `FlappyBird2.gtp`),
-  or your own `.gtp`.
+  `BitmapDemo.gtp` hi-res bitmap demo + `JumpingJack2.gtp` / `TetrisPlus2.gtp`
+  colour+sound remakes + `FlappyBird2.gtp` included) or `GALAKSIJA2/SOFTWARE
+  2.0/` (the 2.0-only `AYTEST.GTP`, `BitmapDemo.gtp`, `JumpingJack2.gtp`,
+  `TetrisPlus2.gtp` and `FlappyBird2.gtp`), or your own `.gtp`.
+- `BitmapDemo.gtp` (built by `tools/make_bitmap_demo.py`, stdlib only) enables
+  colour hi-res bitmap mode (port `0x80` = 9), fills the attribute cells with
+  colour bands, fills bitmap RAM with a 1-pixel checkerboard and draws
+  "GALAKSIJA 2.0" from the 8×13 font; BRK exits and restores text mode/attrs.
 - `JumpingJack2.gtp` is the original Jumping Jack rebuilt for Galaksija 2.0:
   row-coloured playfield, a tricolour player sprite and 3-channel YM2149
   music + SFX. `AYTEST.GTP` is a short YM2149 test tone.
@@ -459,8 +463,9 @@ Z80 conformance test.
   screen (for example `TetrisPlus.gtp` is “PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
   21.7.1988). `TetrisPlus2.gtp` and `JumpingJack2.gtp` are modified versions
   of those original programs with Galaksija 2.0 colour/sound additions;
-  `AYTEST.GTP` and `FlappyBird2.gtp` were written for this project
-  (`tools/make_flappy.py` builds FlappyBird2.gtp with SkoolKit).
+  `AYTEST.GTP`, `BitmapDemo.gtp` and `FlappyBird2.gtp` were written for this
+  project (`tools/make_bitmap_demo.py` builds BitmapDemo.gtp with stdlib
+  only; `tools/make_flappy.py` builds FlappyBird2.gtp with SkoolKit).
 - **Third-party projects/libraries:**
   - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator core
   - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) and

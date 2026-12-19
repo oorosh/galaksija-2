@@ -354,6 +354,25 @@ def main():
           (link.flags, link.bitmap[0], BITMAP_SIZE - 1,
            link.bitmap[BITMAP_SIZE - 1], link.bitmap_frames))
 
+    # BitmapDemo.gtp: real program using hi-res bitmap + BRK exit
+    link.send(CMD_RESET, b'')
+    link.pump(0.5)
+    load_gtp(link, os.path.join(ROOT, 'assets', 'software', 'BitmapDemo.gtp'))
+    link.pump(0.15)
+    type_text(link, 'RUN\n')
+    link.pump(0.5)
+    check(link.flags == 0x09 and link.bitmap[0] == 0xAA and
+          link.bitmap[BITMAP_SIZE - 1] == 0x55,
+          'bitmap demo: runs, colour bitmap checkerboard',
+          'flags=%02x b0=%02x' % (link.flags, link.bitmap[0]))
+    link.send(CMD_KEY, bytes((49, 1)))
+    link.pump(0.075)
+    link.send(CMD_KEY, bytes((49, 0)))
+    link.pump(0.4)
+    check(link.flags == 1 and link.attrs[0] == 0x0F,
+          'bitmap demo: BRK restores text mode/attrs',
+          'flags=%02x a0=%02x' % (link.flags, link.attrs[0]))
+
     link.send(CMD_RESET, b'')
     link.pump(0.5)
     check(link.has_text('READY'), 'reset returns to READY after conformance')

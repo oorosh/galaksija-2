@@ -12,17 +12,20 @@ How to use:
    animation). Old Galaksija 1 BASIC software runs unchanged.
    Galaksija 2.0 adds ROM C sound commands: SOUND reg,data (raw YM2149
    register write) and PLAY channel,note,duration (channel 0-2, MIDI 31-95,
-   50 Hz ticks; mutes after duration), plus colour mode on port 0x80 and
-   attribute RAM 0xE000-0xE5FF, and block-graphics commands COLOR bg,fg,
-   PLOT x,y,c, LINE x1,y1,x2,y2 and CIRCLE x,y,r on the 64x48 block grid
-   (see PROGRAMMING.HTML).
+   50 Hz ticks; mutes after duration), plus colour mode on port 0x80,
+   attribute RAM 0xE000-0xE5FF, hi-res bitmap mode (port 0x80 bit 3,
+   bitmap RAM 0xE600-0xFFFF), flash disk DSAVE/DLOAD/DIR/ERASE, and
+   block-graphics commands COLOR bg,fg, PLOT x,y,c, LINE x1,y1,x2,y2 and
+   CIRCLE x,y,r on the 64x48 block grid (see PROGRAMMING.HTML).
 4. Use LOAD .GTP to load tape programs. The SOFTWARE folder on this drive
    contains 57 classic Galaksija .gtp programs plus AYTEST.GTP,
-   JumpingJack2.gtp, TetrisPlus2.gtp and FlappyBird2.gtp. The SOFTWARE 2.0
-   folder contains the Galaksija 2.0-only programs (AYTEST.GTP,
-   FlappyBird2.gtp, JumpingJack2.gtp, TetrisPlus2.gtp).
+   BitmapDemo.gtp, JumpingJack2.gtp, TetrisPlus2.gtp and FlappyBird2.gtp.
+   The SOFTWARE 2.0 folder contains the Galaksija 2.0-only programs
+   (AYTEST.GTP, BitmapDemo.gtp, FlappyBird2.gtp, JumpingJack2.gtp,
+   TetrisPlus2.gtp).
    Pick one, wait for "Loaded ...", then type RUN and press Enter. AYTEST.GTP
-   plays a three-note YM2149 tone, JumpingJack2.gtp is Jumping Jack with row
+   plays a three-note YM2149 tone, BitmapDemo.gtp shows hi-res 256x208 bitmap
+   colour bands/checkerboard/title, JumpingJack2.gtp is Jumping Jack with row
    colours, a yellow-head / red-body / blue-pants player and YM2149 music/SFX,
    TetrisPlus2.gtp is Tetris Plus with solid colour pieces (one fixed
    colour per piece), Korobeiniki (Tetris theme) YM2149 music, and
@@ -34,8 +37,8 @@ How to use:
    Credits and sources for the classic games and projects are in README.md
    and section 8 of PROGRAMMING.HTML. Special thanks to Voja Antonić, the
    legend behind Galaksija.
-5. RESET resets the emulated machine and boots straight to READY.
-6. COLOR TEST toggles the 16-colour bars; video mode is shown in the status.
+5. RESET resets the emulated machine and boots straight to READY; connection,
+   load and error messages appear in the status line below the buttons.
 
 Keys:
   Enter = RET, Backspace/Left = left arrow/delete, Esc = BRK,
