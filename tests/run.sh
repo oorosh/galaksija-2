@@ -18,3 +18,6 @@ cc -std=c99 -Wall -Wextra -O2 -I firmware/src \
 "$out/host_test" --emit "$out"
 "$out/host_test" --parse assets/software/*
 "$out/host_test"
+if command -v node >/dev/null 2>&1; then
+    node tools/web_audio_test.js
+fi

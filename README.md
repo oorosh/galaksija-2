@@ -207,6 +207,7 @@ tools/
   make_romc.py          builds assets/rom_c.bin + firmware/src/romc.h (ROM C)
   make_flappy.py        builds assets/software/FlappyBird2.gtp
   make_bitmap_demo.py   builds assets/software/BitmapDemo.gtp (stdlib only)
+  web_audio_test.js     headless Chromium/Brave file:// AudioWorklet check
   hw_smoke.py           end-to-end hardware smoke test over USB CDC
 assets/
   rom_a.bin, rom_b.bin, rom_c.bin, font8.bin, web.img

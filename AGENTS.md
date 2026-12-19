@@ -142,7 +142,11 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   `A=USR(13056)` (ROM C graphics), `A=USR(13312)` (flash disk) or
   `A=USR(13568)` (hi-res bitmap) to run it on real hardware.
 - Other checks: `fsck.fat -n assets/web.img`, `node --check web/app.js`,
-  rebuild cleanly.
+  rebuild cleanly. `node tools/web_audio_test.js` (also run by `tests/run.sh`
+  when `node` exists) loads the real `web/app.js` via `file://` in headless
+  Chromium/Brave and verifies the AudioWorklet module/node initializes (use
+  `data:` URL, never `blob:` on `file://`; skips if no browser is found).
+  `node tools/web_audio_test.js` can also be run standalone.
 - Useful hardware checks: `lsusb | grep 2e8a`, drive mounts `GALAKSIJA2`,
   `/dev/ttyACM0`; reading CDC frames with pyserial should yield `0x82` video
   (512-byte screen row 0 starts `@'READY` after boot).
