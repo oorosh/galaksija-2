@@ -65,7 +65,8 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
 - ROM C: 8 KB EPROM at `0x8000-0x9FFF`. Port `0x82` bit 0 (reset `1`) is a
   boot overlay: reads at `0x0000-0x0FFF` come from ROM C's first 4 KB while
   set; reading port `0x82` returns bit 0. Cold boot at `0x8000` -> `0x8010`
-  clears overlay, detects RAMTOP (`0x2A6A`, 16 KB ends `0x67FF`), sets
+  clears overlay, detects RAMTOP (`0x2A6A`, 16 KB ends `0x67FF`), sets port
+  `0x80=1` and clears attr/bitmap reset defaults (`0xE000-0xFFFF`), sets
   `IY=0x00FD`, calls ROM B init `0x1000`, redirects RAM link `0x2BA9` JP
   operand at `0x2BAA` to ROM C link `0x8060`, then enters BASIC `NEW`
   (`0x0CD3`/`0x0067`). ROM C keyword table at `0x8100` (entry = keyword,
@@ -95,8 +96,10 @@ cp /tmp/opencode/galaksija2-build/galaksija2.uf2 .
   do not migrate it.
 - **ROM A IRQ handler ends with `JP (IY)`**; IY is reserved (`0x00FD`) and must
   never be clobbered by Z80 hooks/programs running with interrupts enabled.
-- Warm start after loading memory = `PC = 0x0317`. Loaded programs still need
-  the user to type `RUN` + Enter.
+- Warm start after loading memory = clear screen, set ROM A cursor pointer
+  `0x2A68 = 0x2800`, then `PC = 0x0317` (single clean `@'READY` at top).
+  Loaded programs still need the user to type `RUN` + Enter. Games that clear
+  the screen on exit must reset `0x2A68 = 0x2800` before returning to BASIC.
 - No boot animation: the emulator runs from power-on and boots straight to
   `@'READY`; Reset performs a hard reset to `@'READY`.
 - LED states: blue breathing = no CDC host; green = emulator running;
@@ -114,9 +117,10 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
   when bit3 active and bitmap changed). CDC TX buffer is 8192. LED state
   follows CDC connection and `.GTP` loading.
 - Enumeration: CDC serial `/dev/ttyACM0` + read-only MSC drive `GALAKSIJA2`
-  (320 KiB FAT12, web app + `SOFTWARE/` 62 GTPs with LFN: 57 classics plus
+  (320 KiB FAT12, web app + `SOFTWARE/` 63 GTPs with LFN: 57 classics plus
   `AYTEST.GTP`, `BitmapDemo.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`,
-  `FlappyBird2.gtp`; also `SOFTWARE 2.0/` with the five 2.0-only programs).
+  `FlappyBird2.gtp`, `JetpackJoyride.gtp`; also `SOFTWARE 2.0/` with the six
+  2.0-only programs).
 - Web `Load .GTP` parser supports modern multi-block and legacy single-block
   formats; checksum-only blocks allowed (dummy byte optional). Warm-start ACK
   was a past bug — keep ACKing both `WRITE_MEM` and `WARM_START`.
@@ -125,7 +129,8 @@ Frame `A5 5A | type | len_lo len_hi | payload | sum(type+len+payload)`:
 - `./tests/run.sh` builds the real machine core (`emu.c`/`z80.c`/`ay.c`) on the
   host with `cc` (no Pico SDK) and runs the R13 regression + conformance suite:
   boot to READY, `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
-  `Asteroidi.gtp`, load/run/play/exit `FlappyBird2.gtp`, colour conformance
+  `Asteroidi.gtp`, load/run/play/exit `FlappyBird2.gtp`,
+  load/run/crash/retry/exit `JetpackJoyride.gtp`, colour conformance
   (port `0x80` + three attribute planes),
   sound conformance (Z80 writing YM2149 ports `0x00/0x01` -> non-silent
   PCM), ROM C mapping/overlay (port `0x82`), graphics keyword/handler

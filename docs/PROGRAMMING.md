@@ -1,9 +1,9 @@
 # Programming Galaksija 2.0
 
 This guide covers writing software for the Galaksija 2.0 reference emulator.
-It describes what works **now** and clearly marks what is still planned.
-Read `docs/SPEC.md` and `docs/REQUIREMENTS.md` before adding a new
-hardware-visible feature.
+It describes what works **now**; all documented v1 requirements are
+implemented. Read `docs/SPEC.md` and `docs/REQUIREMENTS.md` before adding a
+new hardware-visible feature.
 
 ---
 
@@ -48,12 +48,16 @@ summary.
 
 **Port `0x82` (boot overlay latch, reset bit 0 = 1):** while bit 0 is set,
 reads at `0x0000–0x0FFF` come from ROM C's first 4 KB instead of ROM A.
-ROM C's cold-start code clears it at boot, revealing the untouched ROM A and
-ROM B and installing the `SOUND`/`PLAY` command link. Applications must not
+ROM C's cold-start code clears it at boot, writes port `0x80 = 1` and
+clears the attribute/bitmap RAM to the documented reset defaults, revealing
+the untouched ROM A and ROM B and installing the `SOUND`/`PLAY` command link.
+Applications must not
 set port `0x82` unless they intentionally remap the low 4 KB; writing 0
 restores ROM A. (Reading port `0x82` returns bit 0.)
 
-BASIC warm-start entry: `PC = 0x0317` (emulator uses this after loading a `.gtp`).
+BASIC warm-start entry: `PC = 0x0317` (emulator uses this after loading a
+`.gtp`; the loader clears the screen and resets ROM A's screen cursor pointer
+at `0x2A68` to `0x2800` so the prompt appears once at the top).
 
 ### Keyboard
 A key is pressed when reading its address returns bit 0 = 0 (`0xFE`), released
@@ -123,6 +127,9 @@ Shifted digits/symbol keys are handled by ROM A.
   two cells.
 - Attributes are always present; original Galaksija 1 software simply never
   touches them, so it displays in the default paper-white-on-void colour look.
+- The reset defaults above are written by ROM C cold boot (port `0x80 = 1`,
+  attributes `0x0F`/`0xFF`/`0x0F`, bitmap `0x00`), so real SRAM power-up
+  contents do not matter.
 
 ### Hi-res bitmap mode (port `0x80` bit 3)
 
@@ -410,13 +417,15 @@ ERASE "HELLO"              : REM remove directory entry
 - In the browser TV: **Load .GTP**, choose a file from
   `GALAKSIJA2/SOFTWARE/` (57 classic programs + `AYTEST.GTP` sound test +
   `BitmapDemo.gtp` hi-res bitmap demo + `JumpingJack2.gtp` / `TetrisPlus2.gtp`
-  colour+sound remakes + `FlappyBird2.gtp` included) or `GALAKSIJA2/SOFTWARE
-  2.0/` (the 2.0-only `AYTEST.GTP`, `BitmapDemo.gtp`, `JumpingJack2.gtp`,
-  `TetrisPlus2.gtp` and `FlappyBird2.gtp`), or your own `.gtp`.
+  colour+sound remakes + `FlappyBird2.gtp` + `JetpackJoyride.gtp` included) or
+  `GALAKSIJA2/SOFTWARE 2.0/` (the 2.0-only `AYTEST.GTP`, `BitmapDemo.gtp`,
+  `JumpingJack2.gtp`, `TetrisPlus2.gtp`, `FlappyBird2.gtp` and
+  `JetpackJoyride.gtp`), or your own `.gtp`.
 - `BitmapDemo.gtp` (built by `tools/make_bitmap_demo.py`, stdlib only) enables
   colour hi-res bitmap mode (port `0x80` = 9), fills the attribute cells with
   colour bands, fills bitmap RAM with a 1-pixel checkerboard and draws
-  "GALAKSIJA 2.0" from the 8×13 font; BRK exits and restores text mode/attrs.
+  "GALAKSIJA 2.0" from the 8×13 font; BRK clears the screen, resets the cursor
+  and restores text mode/attrs at the top `READY` prompt.
 - `JumpingJack2.gtp` is the original Jumping Jack rebuilt for Galaksija 2.0:
   row-coloured playfield, a tricolour player sprite and 3-channel YM2149
   music + SFX. `AYTEST.GTP` is a short YM2149 test tone.
@@ -424,8 +433,18 @@ ERASE "HELLO"              : REM remove directory entry
   (source/build: `tools/make_flappy.py`): 64x48 block-graphics playfield with
   blue sky, mint pipes, ochre ground and a yellow/coral bird (3-band colour
   attributes keep bird and pipe colours separate in shared cells); SPACE or Up
-  flaps, SPACE retries, BRK exits and restores attributes/AY; YM2149 channel A
+  flaps, SPACE retries, BRK exits to the top `READY` prompt and restores
+  attributes/AY; YM2149 channel A
   SFX for flap, score and crash; title screen, score HUD and GAME OVER screen.
+- `JetpackJoyride.gtp` is an original Galaksija 2.0 game built from scratch
+  (source/build: `tools/make_jetpack.py`): 64x48 block-graphics lab playfield
+  with ceiling girder, wall seams and yellow/black hazard floor, cyan/white
+  ceiling- and floor-mounted electric zappers, gold coins and a large
+  multi-colour jetpack Barry sprite with flickering thrust flame; hold SPACE
+  or Up to thrust (release to fall), dodge zappers, collect coins, score HUD
+  with coin icon, title / GAME OVER / SPACE retry screens, YM2149 channel A
+  engine rumble and coin/score/crash SFX; BRK exits to the top `READY` prompt
+  and restores attributes/AY.
 - `TetrisPlus2.gtp` is the original 1988 Tetris Plus (by Dragoljub Obradivić)
   rebuilt for Galaksija 2.0: coloured playfield/UI (port `0x80` 3-band mode +
   attribute planes) with one fixed solid colour per tetromino (I cyan,
@@ -436,8 +455,8 @@ ERASE "HELLO"              : REM remove directory entry
   for move, rotate, hard drop, lock, line clear, level up and game over.
   BRK exits and restores original attributes/port 0x80/AY state.
 - The browser parses GTP blocks (legacy single-block and modern multi-block),
-  writes RAM through the USB protocol, warm-starts BASIC (`0x0317`), then
-  you type `RUN` + `Enter`.
+  writes RAM through the USB protocol, clears the screen/cursor and
+  warm-starts BASIC (`0x0317`), then you type `RUN` + `Enter`.
 - `.GTP` tooling from the community: `bin2gtp` / `gtp2wav` from `jl-uboot-tool`
   and `mejs/galaksija`; see also `z88dk`'s Galaksija target.
 
@@ -454,8 +473,9 @@ Before calling a program/firmware change done, verify:
 ## 7. Implementation status
 
 All documented v1 requirements (R1–R13) are implemented:
-- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) and `COLOR`/`PLOT`/`LINE`/`CIRCLE`
-  (ROM C `0x9000`–`0x9C00`) — see §5 and §6.
+- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`), `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+  (ROM C `0x9000`–`0x9C00`) and `HIRES`/`PIXEL` (ROM C `0x8430`/`0x8434`) —
+  see §5 and §6.
 - Flash-disk ports `0x84–0x88` and `DSAVE`/`DLOAD`/`DIR`/`ERASE` — see §6.
 - Hi-res bitmap mode via port `0x80` bit 3 and bitmap RAM
   `0xE600–0xFFFF` — see §4.
@@ -492,9 +512,11 @@ Z80 conformance test.
   screen (for example `TetrisPlus.gtp` is “PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
   21.7.1988). `TetrisPlus2.gtp` and `JumpingJack2.gtp` are modified versions
   of those original programs with Galaksija 2.0 colour/sound additions;
-  `AYTEST.GTP`, `BitmapDemo.gtp` and `FlappyBird2.gtp` were written for this
-  project (`tools/make_bitmap_demo.py` builds BitmapDemo.gtp with stdlib
-  only; `tools/make_flappy.py` builds FlappyBird2.gtp with SkoolKit).
+  `AYTEST.GTP`, `BitmapDemo.gtp`, `FlappyBird2.gtp` and `JetpackJoyride.gtp`
+  were written for this project (`tools/make_bitmap_demo.py` builds
+  BitmapDemo.gtp with stdlib only; `tools/make_flappy.py` and
+  `tools/make_jetpack.py` build FlappyBird2.gtp / JetpackJoyride.gtp with
+  SkoolKit).
 - **Third-party projects/libraries:**
   - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator core
   - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) and

@@ -206,13 +206,9 @@ void gal_reset(void) {
     memset(ram, 0, sizeof(ram));
     memset((void *)gal_keys, 0, sizeof(gal_keys));
     for (int i = 0; i < 512; i++) ram[i] = ' ';   // video RAM 0x2800..0x29FF
-    memset(attrs, 0x0F, sizeof(attrs));           // paper white on void
-    memset(attrs2, 0xFF, sizeof(attrs2));         // default bands = white fg
-    memset(attrs3, 0x0F, sizeof(attrs3));         // default right-half fg = 15
-    memset(bitmap, 0x00, sizeof(bitmap));         // hi-res bitmap = background
-    // Galaksija 2.0 look by default: colour palette enabled, attributes all
-    // default, 3-band and right-half override modes off (bits 1-2 = 0). Old
-    // Galaksija 1 software never touches attrs/port 0x80, so it runs unchanged.
+    // Attribute/bitmap SRAM defaults (0x0F/0xFF/0x0F/0x00) are written by
+    // ROM C cold boot, matching real hardware where SRAM powers up undefined.
+    // Port 0x80 latch presets to 1 in hardware; mirror that reset value here.
     color_mode = 1;
     romc_overlay = 1;   // boot: ROM C first 4 KB responds at 0x0000
     init_pages();
@@ -291,6 +287,12 @@ void gal_mem_write(uint16_t addr, uint8_t value) {
 }
 
 void gal_warm_start(void) {
+    // .GTP loader transport: return to a clean @'READY prompt instead of
+    // printing a second prompt below the boot screen. 0x2A68 is ROM A's
+    // screen cursor pointer (row 0, column 0 = 0x2800).
+    for (uint16_t a = 0x2800; a < 0x2A00; a++) gal_write(NULL, a, ' ');
+    gal_write(NULL, 0x2A68, 0x00);
+    gal_write(NULL, 0x2A69, 0x28);
     cpu.pc = 0x0317;   // Galaksija BASIC warm start entry point
 }
 

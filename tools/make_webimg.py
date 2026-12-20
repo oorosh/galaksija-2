@@ -237,7 +237,7 @@ def main():
 
     # Galaksija 2.0-only software: colour and YM2149 sound programs.
     sw20_names = ["AYTEST.GTP", "BitmapDemo.gtp", "FlappyBird2.gtp",
-                  "JumpingJack2.gtp", "TetrisPlus2.gtp"]
+                  "JetpackJoyride.gtp", "JumpingJack2.gtp", "TetrisPlus2.gtp"]
     sw20_files = [(f, open(os.path.join(SOFTWARE, f), "rb").read()) for f in sw20_names]
     sw20_dir, sw20_count = build_dir(sw20_files)
 

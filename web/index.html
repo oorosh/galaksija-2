@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="sr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -215,17 +215,88 @@
     gap: 7px;
     flex-wrap: wrap;
   }
-  .status {
+  .status-wrap {
     flex: 1 1 100%;
-    min-height: 1.1em;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .status {
+    min-height: 1.4em;
     text-align: center;
-    font-size: 10px;
-    letter-spacing: .04em;
-    color: #3d2f1e;
+    font-size: 11px;
+    line-height: 1.35;
+    letter-spacing: .03em;
+    color: #33291c;
     overflow-wrap: anywhere;
   }
-  .status.ok { color: #1e4d20; }
+  .status::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    vertical-align: 1px;
+    background: #74634c;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  .status.ok { color: #1e4d20; font-weight: 600; }
+  .status.ok::before { background: #2f8b38; box-shadow: 0 0 5px rgba(47,139,56,.8); }
   .status.err { color: #8b1414; font-weight: 700; }
+  .status.err::before { background: #b02020; box-shadow: 0 0 5px rgba(176,32,32,.7); }
+  .status.busy { color: #5c4011; font-weight: 600; }
+  .status.busy::before {
+    background: #c98a15;
+    box-shadow: 0 0 5px rgba(201,138,21,.8);
+    animation: status-pulse .8s ease-in-out infinite alternate;
+  }
+  @keyframes status-pulse { from { opacity: .35; } to { opacity: 1; } }
+  .hint {
+    text-align: center;
+    font-size: 9.5px;
+    line-height: 1.35;
+    letter-spacing: .02em;
+    color: #4a3d2c;
+    overflow-wrap: anywhere;
+  }
+  .progress {
+    width: 100%;
+    height: 6px;
+    background: #2b2117;
+    border: 1px solid #4a3b2a;
+    border-radius: 2px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.7);
+  }
+  .progress[hidden] { display: none; }
+  .progress-bar {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, #b98526, #f2c46d);
+    transition: width .12s linear;
+  }
+  .screen-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 11%;
+    z-index: 2;
+    transform: translateX(-50%);
+    padding: 6px 10px;
+    border: 1px solid rgba(242,196,109,.45);
+    border-radius: 3px;
+    background: rgba(10,13,18,.74);
+    color: #f2c46d;
+    font-size: clamp(11px, 1.7vw, 15px);
+    line-height: 1.3;
+    letter-spacing: .12em;
+    text-align: center;
+    text-transform: uppercase;
+    pointer-events: none;
+    text-shadow: 0 0 8px rgba(242,196,109,.45);
+  }
+  body.connected .screen-hint { display: none; }
   button {
     background: linear-gradient(#3b3833, #201e1b 65%, #151412);
     color: #e8e2d6;
@@ -251,7 +322,7 @@
 </style>
 </head>
 <body>
-  <main class="tv" title="Klikni TV za povezivanje">
+  <main class="tv" title="Klikni TV ekran za povezivanje">
     <div class="cabinet">
       <div class="bezel">
         <div class="screen-wrap">
@@ -260,6 +331,7 @@
           <div class="mask"></div>
           <div class="scan"></div>
           <div class="glass"></div>
+          <div id="screen-hint" class="screen-hint">Klikni TV za povezivanje</div>
         </div>
         <div class="bezel-mark">
           <div class="ei-badge"><span class="ei">EI</span><span class="nis">NIŠ</span></div>
@@ -274,7 +346,11 @@
           <button id="manual" title="Otvori programerski priručnik za Galaksiju 2.0">Priručnik</button>
           <input id="file" type="file" accept=".gtp,.GTP" style="display:none">
         </div>
-        <div id="status" class="status" role="status" aria-live="polite"></div>
+        <div class="status-wrap">
+          <div id="status" class="status" role="status" aria-live="polite">Klikni TV ekran da se povežeš sa Galaksijom 2.0.</div>
+          <div id="hint" class="hint">1. Klikni TV za povezivanje &rarr; 2. Učitaj .GTP &rarr; 3. Ukucaj RUN + Enter</div>
+          <div id="progress" class="progress" role="progressbar" aria-label="Napredak učitavanja programa" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><div id="progress-bar" class="progress-bar"></div></div>
+        </div>
       </div>
     </div>
   </main>

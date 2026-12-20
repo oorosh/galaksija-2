@@ -319,6 +319,28 @@ static void test_boot(void) {
     if (!screen_has("READY")) dump_screen();
 }
 
+static void test_video_init(void) {
+    boot();
+    // Simulate real SRAM still holding garbage at power-on/reset and verify
+    // ROM C cold boot initialises the documented video RAM defaults.
+    for (unsigned i = 0; i < GAL_ATTR_COUNT; i++) {
+        gal_mem_write((uint16_t)(0xE000u + i), 0x5A);
+        gal_mem_write((uint16_t)(0xE200u + i), 0xA5);
+        gal_mem_write((uint16_t)(0xE400u + i), 0x33);
+    }
+    for (unsigned i = 0; i < GAL_BITMAP_SIZE; i++)
+        gal_mem_write((uint16_t)(GAL_BITMAP_BASE + i), 0xCC);
+    gal_reset();
+    frames(60);
+    check(gal_attrs()[0] == 0x0F && gal_attrs()[511] == 0x0F &&
+          gal_attrs2()[0] == 0xFF && gal_attrs2()[511] == 0xFF &&
+          gal_attrs3()[0] == 0x0F && gal_attrs3()[511] == 0x0F &&
+          gal_bitmap()[0] == 0x00 &&
+          gal_bitmap()[GAL_BITMAP_SIZE - 1] == 0x00 &&
+          gal_color_mode() == 1 && screen_has("READY"),
+          "boot: ROM C clears video attr/bitmap defaults");
+}
+
 static void test_basic(void) {
     boot();
     type_text("PRINT 1+1\n");
@@ -333,6 +355,10 @@ static void test_loader(void) {
           "loader: TetrisPlus2.gtp parses and loads");
     gal_warm_start();
     frames(20);
+    check(gal_screen()[0] == '@' && gal_screen()[32] == '>' &&
+          gal_screen()[64] == ' ',
+          "loader: warm start shows a single clean READY prompt at top");
+    if (gal_screen()[0] != '@' || gal_screen()[64] != ' ') dump_screen();
     type_text("RUN\n");
     frames(150);                              // 3 s of game time
     int up = screen_has("LEVEL") || screen_has("NEXT");
@@ -392,10 +418,60 @@ static void test_flappy(void) {
 
     press(49, 0);                             // BRK exits to BASIC
     frames(20);
-    check(screen_has("READY") && gal_attrs()[0] == 0x0F &&
+    check(screen_has("READY") && gal_screen()[0] == '@' &&
+          gal_screen()[32] == '>' && gal_screen()[64] == ' ' &&
+          gal_attrs()[0] == 0x0F &&
           gal_color_mode() == 1 && ay_get_reg(8) == 0,
-          "flappy: BRK exits, restores attributes and mutes AY");
-    if (!screen_has("READY")) dump_screen();
+          "flappy: BRK exits to top READY, restores attributes and mutes AY");
+    if (!screen_has("READY") || gal_screen()[0] != '@') dump_screen();
+}
+
+static void test_jetpack(void) {
+    boot();
+    check(load_gtp("assets/software/JetpackJoyride.gtp"),
+          "jetpack: JetpackJoyride.gtp parses and loads");
+    gal_warm_start();
+    frames(20);
+    type_text("RUN\n");
+    frames(30);
+    check(screen_has("JETPACK JOYRIDE"),
+          "jetpack: title screen prints JETPACK JOYRIDE");
+    if (!screen_has("JETPACK JOYRIDE")) { dump_screen(); return; }
+
+    press(31, 0);                             // Space starts the game
+    frames(10);
+    int started = !screen_has("JETPACK JOYRIDE") && gal_color_mode() == 3 &&
+                  gal_screen()[15 * 32] == 0x8B && gal_attrs()[15 * 32] == 0x8E &&
+                  gal_screen()[15 * 32 + 1] == 0xB4 &&
+                  gal_screen()[13] == 0xBC;
+    check(started, "jetpack: game starts, colour mode and hazard ground drawn");
+    if (!started) dump_screen();
+
+    frames(80);                               // no thrust -> hits the ground
+    check(screen_has("GAME OVER"), "jetpack: crash shows GAME OVER");
+    if (!screen_has("GAME OVER")) dump_screen();
+
+    press(31, 0);                             // Space retries
+    frames(10);
+    int retried = !screen_has("GAME OVER") && gal_screen()[15 * 32] == 0x8B &&
+                  gal_screen()[16] >= '0' && gal_screen()[16] <= '9';
+    check(retried, "jetpack: Space retries and score HUD returns");
+    if (!retried) dump_screen();
+
+    gal_keys[31] = 1;                         // hold Space -> engine rumble
+    frames(2);
+    int sfx_on = ay_get_reg(7) == 0xFE && ay_get_reg(8) > 0;
+    check(sfx_on, "jetpack: thrust triggers YM2149 engine SFX");
+    if (!sfx_on) printf("  R7=%02X R8=%u\n", ay_get_reg(7), ay_get_reg(8));
+
+    press(49, 0);                             // BRK exits to BASIC
+    frames(20);
+    check(screen_has("READY") && gal_screen()[0] == '@' &&
+          gal_screen()[32] == '>' && gal_screen()[64] == ' ' &&
+          gal_attrs()[0] == 0x0F &&
+          gal_color_mode() == 1 && ay_get_reg(8) == 0,
+          "jetpack: BRK exits to top READY, restores attributes and mutes AY");
+    if (!screen_has("READY") || gal_screen()[0] != '@') dump_screen();
 }
 
 static void test_colour(void) {
@@ -531,8 +607,10 @@ static void test_bitmap_demo(void) {
           "bitmap demo: title glyph drawn in bitmap");
     press(49, 0);                             // BRK exits
     frames(20);
-    check(gal_color_mode() == 1 && gal_attrs()[0] == 0x0F && screen_has("READY"),
-          "bitmap demo: BRK exits, restores text mode/attrs");
+    check(gal_color_mode() == 1 && gal_attrs()[0] == 0x0F &&
+          gal_screen()[0] == '@' && gal_screen()[32] == '>' &&
+          gal_screen()[64] == ' ',
+          "bitmap demo: BRK exits to top READY, restores text mode/attrs");
 }
 
 static void test_basic_gfx(void) {
@@ -753,10 +831,12 @@ int main(int argc, char **argv) {
     }
     printf("Galaksija 2.0 host tests\n");
     test_boot();
+    test_video_init();
     test_basic();
     test_loader();
     test_classic();
     test_flappy();
+    test_jetpack();
     test_colour();
     test_sound();
     test_romc();

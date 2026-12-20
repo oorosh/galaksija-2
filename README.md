@@ -28,12 +28,14 @@ and sound card.
 - **ROM C / BASIC 2.0 extension:** 8 KB EPROM at `0x8000-0x9FFF` (generated
   by `tools/make_romc.py`). Port `0x82` bit 0 (reset `1`) overlays its first
   4 KB at `0x0000-0x0FFF` for cold boot; ROM C init clears the overlay,
-  initialises ROM B and hooks the RAM BASIC command link at `0x2BA9`,
-  chaining unknown keywords to ROM B. Provides `SOUND` (raw YM2149 register
-  write), `PLAY` (channels A/B/C, MIDI notes 31-95, duration in 50 Hz ticks,
-  auto-mute), `COLOR bg,fg` (fills all attribute planes and enables colour),
-  and 64×48 block-graphics `PLOT x,y,c`, `LINE x1,y1,x2,y2` and
-  `CIRCLE x,y,r`. Original ROM A/B binaries stay untouched.
+  sets port `0x80` to colour text mode and initializes the attribute/bitmap
+  defaults, initialises ROM B and hooks the RAM BASIC command link at
+  `0x2BA9`, chaining unknown keywords to ROM B. Provides `SOUND` (raw YM2149
+  register write), `PLAY` (channels A/B/C, MIDI notes 31-95, duration in
+  50 Hz ticks, auto-mute), `COLOR bg,fg` (fills all attribute planes and
+  enables colour), 64×48 block-graphics `PLOT x,y,c`, `LINE x1,y1,x2,y2` and
+  `CIRCLE x,y,r`, plus `HIRES`/`PIXEL` and bitmap-mode pixel
+  `PLOT`/`LINE`/`CIRCLE`. Original ROM A/B binaries stay untouched.
 - **Galaksija 1 backward compatibility:** original ROM A (4 KB at `0x0000`),
   ROM B (4 KB at `0x1000`), original 8x13 character font, 54-key keyboard
   matrix at `0x2000+code`, original screen at `0x2800-0x29FF`. Galaksija 1
@@ -91,9 +93,9 @@ running unchanged by default):
   directly through port `0x80` and `0xE000-0xFFFF`.
 
 YM2149 sound, colour, hi-res bitmap, ROM C `SOUND`/`PLAY`/`COLOR`/`PLOT`/
-`LINE`/`CIRCLE` and flash-disk storage (`DSAVE`/`DLOAD`/`DIR`/`ERASE`,
-persisted across power cycles in the RP2040's flash) are implemented (see
-above). All documented v1 requirements (R1–R13) are complete.
+`LINE`/`CIRCLE`/`HIRES`/`PIXEL` and flash-disk storage (`DSAVE`/`DLOAD`/
+`DIR`/`ERASE`, persisted across power cycles in the RP2040's flash) are
+implemented (see above). All documented v1 requirements (R1–R13) are complete.
 
 ## Flash the RP2040-Zero
 
@@ -116,17 +118,20 @@ The RP2040 enumerates as **two USB devices at once**:
   `README.TXT`) plus **`SOFTWARE/`** with 57 classic Galaksija `.gtp` programs
   (Arcade / MiscGames / Misc / Plus collections, with long filenames) plus
   `AYTEST.GTP` (YM2149 test tone), `BitmapDemo.gtp` (hi-res bitmap test card),
-  `JumpingJack2.gtp`, `TetrisPlus2.gtp` (colour + YM2149 remakes) and
-  `FlappyBird2.gtp` (original 2.0 arcade game), and a separate
-  **`SOFTWARE 2.0/`** folder with the 2.0-only programs (`AYTEST.GTP`,
-  `BitmapDemo.gtp`, `FlappyBird2.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`).
+  `JumpingJack2.gtp`, `TetrisPlus2.gtp` (colour + YM2149 remakes),
+  `FlappyBird2.gtp` and `JetpackJoyride.gtp` (original 2.0 arcade games), and
+  a separate **`SOFTWARE 2.0/`** folder with the 2.0-only programs (`AYTEST.GTP`,
+  `BitmapDemo.gtp`, `FlappyBird2.gtp`, `JetpackJoyride.gtp`, `JumpingJack2.gtp`,
+  `TetrisPlus2.gtp`).
 
 So no local server or Python is needed:
 1. Plug in the RP2040-Zero.
 2. Open **`INDEX.HTM`** from the `GALAKSIJA2` drive in **Chrome, Chromium
    or Edge** (Web Serial works from `file://` in Chrome/Edge).
 3. It auto-connects if browser permission was already granted; otherwise
-   click the TV screen and pick the `Galaksija 2.0` serial port.
+   click the TV screen and pick the `Galaksija 2.0` serial port. The TV
+   overlay and lower status line show whether you need to connect, are
+   connecting, or are live.
 4. The board boots directly to the original Galaksija `@'READY` prompt (no
    boot animation), just like real Galaksija 2.0 hardware.
 
@@ -154,11 +159,16 @@ colours, tricolour Jack, 3-channel music + SFX), **`TetrisPlus2.gtp`**
 (Tetris Plus with solid fixed colour per piece, Korobeiniki/Tetris-theme
 3-channel music, and move/rotate/drop/lock/line/game-over sound effects) and
 **`FlappyBird2.gtp`** (original 2.0 Flappy Bird: block-graphics
-colour playfield, SPACE/Up flap, AY2149 SFX)).
+colour playfield, SPACE/Up flap, YM2149 SFX) and **`JetpackJoyride.gtp`**
+(original 2.0 Jetpack Joyride-style game: lab playfield with hazard floor,
+ceiling/floor electric zappers and a jetpack Barry sprite; hold SPACE/Up to
+thrust, dodge zappers, collect coins, YM2149 engine/SFX)).
 The browser parses the GTP blocks (name block + load/start address + data),
-streams the bytes to the RP2040 via `CMD_WRITE_MEM` (1024-byte chunks with
-ACKs), injects them into emulated RAM, then sends `CMD_WARM_START` (jumps to
-BASIC warm start `0x0317`). After loading, the screen returns to `READY`;
+shows a progress bar/percentage in the lower status panel while streaming the
+bytes to the RP2040 via `CMD_WRITE_MEM` (1024-byte chunks with ACKs), injects
+them into emulated RAM, then sends `CMD_WARM_START` (jumps to
+BASIC warm start `0x0317`). The loader clears the screen and resets the
+cursor, so a single fresh `READY` prompt appears at the top;
 type **`RUN`** and press **Enter** (most games are BASIC programs with
 machine code attached; a few machine-code-only programs may need their own
 entry command). Original Galaksija 1 software runs in the same original
@@ -206,6 +216,7 @@ tools/
   make_webimg.py        builds assets/web.img + firmware/src/webimg.h
   make_romc.py          builds assets/rom_c.bin + firmware/src/romc.h (ROM C)
   make_flappy.py        builds assets/software/FlappyBird2.gtp
+  make_jetpack.py       builds assets/software/JetpackJoyride.gtp
   make_bitmap_demo.py   builds assets/software/BitmapDemo.gtp (stdlib only)
   web_audio_test.js     headless Chromium/Brave file:// AudioWorklet check
   hw_smoke.py           end-to-end hardware smoke test over USB CDC
@@ -255,8 +266,9 @@ work and licenses remain their own.
   with Galaksija 2.0 colour/sound additions. `AYTEST.GTP` was written for this
   project as a YM2149 test tone. `BitmapDemo.gtp` is an original hi-res
   bitmap test card written for this project (`tools/make_bitmap_demo.py`).
-  `FlappyBird2.gtp` is an original Galaksija 2.0 game written for this project
-  (source/build: `tools/make_flappy.py`).
+  `FlappyBird2.gtp` and `JetpackJoyride.gtp` are original Galaksija 2.0 games
+  written for this project (source/build: `tools/make_flappy.py` and
+  `tools/make_jetpack.py`).
 
 ### Projects and libraries used / referenced
 
@@ -298,13 +310,15 @@ work and licenses remain their own.
 Builds the real machine core (`firmware/src/emu.c`, `z80.c`, `ay.c`) on the
 host with `cc` — no Pico SDK, no board — and runs the R13 suite: boot to
 `@'READY`, BASIC `PRINT 1+1`, load/run `TetrisPlus2.gtp`, load/run the classic
-`Asteroidi.gtp`, colour conformance (port `0x80` + the three attribute planes)
-and sound conformance (Z80 code writing YM2149 ports `0x00/0x01`).
+`Asteroidi.gtp`, load/run/play/exit `FlappyBird2.gtp` and
+`JetpackJoyride.gtp`, colour conformance (port `0x80` + the three attribute
+planes) and sound conformance (Z80 code writing YM2149 ports `0x00/0x01`).
 
 The suite also covers ROM C: mapping at `0x8000`, the port `0x82` boot
 overlay, graphics keyword/handler tables, and BASIC `SOUND`/`PLAY` registers
-/audio plus `COLOR`/`PLOT`/`LINE`/`CIRCLE` drawing. The script emits four Z80
-conformance programs as `.gtp` files (`conf_colour.gtp`, `conf_sound.gtp`,
+/audio plus `COLOR`/`PLOT`/`LINE`/`CIRCLE`/`HIRES`/`PIXEL` drawing. The script
+emits six Z80 conformance programs as `.gtp` files (`conf_colour.gtp`,
+`conf_sound.gtp`,
 `conf_romc.gtp`, `conf_gfx.gtp`, `conf_disk.gtp`, `conf_bitmap.gtp`). Copy one
 to the `GALAKSIJA2` drive, load it with **Load .GTP**, then type
 `A=USR(12288)` (colour), `A=USR(12544)` (sound), `A=USR(12800)` (ROM C),
@@ -335,7 +349,8 @@ Frames: `A5 5A type len_lo len_hi payload... checksum`
 - `0x01 KEY` (2 bytes): `[key_code 1..53, down 0/1]` PC → RP2040
 - `0x02 RESET` (0 bytes) PC → RP2040
 - `0x04 WRITE_MEM` (2..1026 bytes): `[addr_lo, addr_hi, data...]` PC → RP2040
-- `0x05 WARM_START` (0 bytes) PC → RP2040: jump to BASIC warm start
+- `0x05 WARM_START` (0 bytes) PC → RP2040: clear screen/cursor and jump to
+  BASIC warm start
 - `0x81 SCREEN` (512 bytes) legacy mono frame
 - `0x82 VIDEO` (2049 bytes) RP2040 → PC: 512 chars (`0x2800..0x29FF`),
   512 primary attributes (`0xE000..0xE1FF`), 512 secondary attributes

@@ -25,8 +25,7 @@
 //   Memory 0xE600-0xFFFF: 6656-byte hi-res bitmap RAM, 32 bytes x 208 rows,
 //     MSB = leftmost pixel; uses primary attr cell colours when port bit 3 = 1.
 //     Reset all 0x00.
-//     Palette: standard 16-colour RGB (black, blue, red, magenta, green, cyan,
-//     yellow, light grey, then their bright variants).
+//     Palette: fixed 16-colour "Jadran 16" (see docs/SPEC.md §1 and web/app.js).
 
 #define GAL_KEY_COUNT 54
 #define GAL_ATTR_COUNT 512
@@ -53,7 +52,7 @@ const uint8_t *gal_bitmap(void);                    // 6656-byte hi-res bitmap
 bool gal_bitmap_dirty(void);
 void gal_clear_bitmap_dirty(void);
 void gal_mem_write(uint16_t addr, uint8_t value);   // loader write (RAM/attrs)
-void gal_warm_start(void);                          // jump to BASIC warm start 0x0317
+void gal_warm_start(void);                          // clear screen/cursor, jump to BASIC warm start 0x0317
 void gal_disk_format(void);                         // erase flash disk to 0xFF
 const uint8_t *gal_disk_data(void);                 // 64 KB disk image
 uint32_t gal_disk_size(void);

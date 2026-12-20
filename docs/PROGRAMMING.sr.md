@@ -1,7 +1,7 @@
 # Programiranje Galaksije 2.0
 
 Ovaj priručnik opisuje pisanje programa za referentni emulator Galaksije 2.0.
-Opisuje šta radi **trenutno** i jasno označava šta je još u planu.
+Opisuje šta radi **trenutno**; svi dokumentovani v1 zahtevi su implementirani.
 Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
 `docs/REQUIREMENTS.md`.
 
@@ -48,13 +48,15 @@ Svi dokumentovani v1 zahtevi (R1–R13) su implementirani; pregled API-ja je u
 
 **Port `0x82` (boot overlay latch, na resetu bit 0 = 1):** dok je bit 0
 postavljen, čitanja sa `0x0000–0x0FFF` dolaze iz prva 4 KB ROM C umesto
-ROM A. Cold-start kod ROM C ga čisti pri podizanju, čime se vraćaju
-netaknuti ROM A i ROM B i instalira se veza za `SOUND`/`PLAY`. Programi ne
+ROM A. Cold-start kod ROM C ga čisti pri podizanju, upisuje port `0x80 = 1`
+i puni video RAM atributa/bitmape dokumentovanim reset vrednostima, čime se
+vraćaju netaknuti ROM A i ROM B i instalira se veza za `SOUND`/`PLAY`. Programi ne
 treba da diraju port `0x82` osim ako namerno remapiraju donja 4 KB; upis 0
 vraća ROM A. (Čitanje porta `0x82` vraća bit 0.)
 
 Ulazna tačka za BASIC warm start: `PC = 0x0317` (emulator je koristi posle
-učitavanja `.gtp` datoteke).
+učitavanja `.gtp` datoteke; loader briše ekran i vraća pokazivač kursora ROM A
+na `0x2A68` na `0x2800`, pa se prompt prikazuje jednom na vrhu).
 
 ### Tastatura
 Taster je pritisnut kada čitanje njegove adrese vrati bit 0 = 0 (`0xFE`), a
@@ -125,6 +127,9 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
   plavim pantalonama preko dve ćelije.
 - Atributi uvek postoje; originalni softver za Galaksiju 1 ih nikada ne dira,
   pa se prikazuje u podrazumevanom izgledu papirno-belo na tamnoj pozadini.
+- Reset vrednosti iznad upisuje cold-start ROM C (port `0x80 = 1`, atributi
+  `0x0F`/`0xFF`/`0x0F`, bitmapa `0x00`), pa početni sadržaj obične SRAM nije
+  bitan.
 
 ### Hi-res bitmap režim (port `0x80` bit 3)
 
@@ -409,14 +414,15 @@ ERASE "ZDRAVO"             : REM briše ulaz iz direktorijuma
 - U web TV-u: **Load .GTP**, izaberi datoteku iz `GALAKSIJA2/SOFTWARE/`
   (uključeno je 57 klasičnih programa + `AYTEST.GTP` test zvuka +
   `BitmapDemo.gtp` hi-res bitmap demo + `JumpingJack2.gtp` i
-  `TetrisPlus2.gtp`, remake verzije sa bojama i zvukom + `FlappyBird2.gtp`)
-  ili `GALAKSIJA2/SOFTWARE 2.0/` (2.0 programi `AYTEST.GTP`,
-  `BitmapDemo.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp` i
-  `FlappyBird2.gtp`), ili sopstveni `.gtp`.
+  `TetrisPlus2.gtp`, remake verzije sa bojama i zvukom + `FlappyBird2.gtp` +
+  `JetpackJoyride.gtp`) ili `GALAKSIJA2/SOFTWARE 2.0/` (2.0 programi
+  `AYTEST.GTP`, `BitmapDemo.gtp`, `JumpingJack2.gtp`, `TetrisPlus2.gtp`,
+  `FlappyBird2.gtp` i `JetpackJoyride.gtp`), ili sopstveni `.gtp`.
 - `BitmapDemo.gtp` (gradi ga `tools/make_bitmap_demo.py`, samo stdlib)
   uključuje hi-res bitmap režim u boji (port `0x80` = 9), puni atribute
   obojenim trakama, puni bitmap RAM šahovskom tablom od 1 piksela i crta
-  "GALAKSIJA 2.0" fontom 8×13; BRK izlazi i vraća tekstualni režim/atribute.
+  "GALAKSIJA 2.0" fontom 8×13; BRK briše ekran, vraća kursor na vrh i
+  uspostavlja tekstualni režim/atribute uz `READY` prompt.
 - `JumpingJack2.gtp` je originalni Jumping Jack prerađen za Galaksiju 2.0:
   obojeno polje po redovima, šareni lik igrača i trokanalna YM2149 muzika +
   zvučni efekti. `AYTEST.GTP` je kratak YM2149 test ton.
@@ -424,9 +430,19 @@ ERASE "ZDRAVO"             : REM briše ulaz iz direktorijuma
   `tools/make_flappy.py`): 64x48 blok-grafika sa plavim nebom, mint cevima,
   oker tlom i žuto/koralnom pticom (3-band atributi drže boje ptice i cevi
   razdvojenim u zajedničkim ćelijama); SPACE ili strelica gore = mahanje,
-  SPACE = ponovni početak, BRK izlazi i vraća atribute/AY stanje; YM2149
+  SPACE = ponovni početak, BRK izlazi na `READY` na vrhu i vraća atribute/AY
+  stanje; YM2149
   kanal A zvučni efekti za mahanje, poen i sudar; naslovna strana, HUD sa
   poenima i GAME OVER ekran.
+- `JetpackJoyride.gtp` je originalna igra napravljena za Galaksiju 2.0
+  (izvor: `tools/make_jetpack.py`): 64x48 blok-grafika laboratorijskog terena
+  sa plafonskom gredom, linijama zidova i žuto-crnim opasnim podom, cijan-belim
+  električnim zapperima sa plafona i poda, zlatnim novčićima i velikim Barry
+  likom sa jetpack-om u više boja i treperavim plamenom; drži SPACE ili
+  strelicu gore za mlaz (pusti da padaš), izbegavaj zappere, skupljaj novčiće,
+  HUD sa poenima i ikonom novčića, naslov / GAME OVER / SPACE ponovni početak,
+  YM2149 kanal A motorna tutnjava + zvučni efekti za novčić/poen/sudar; BRK
+  izlazi i vraća atribute/AY.
 - `TetrisPlus2.gtp` je originalni Tetris Plus (1988, Dragoljub Obradivić)
   prerađen za Galaksiju 2.0: obojeno polje/UI (port `0x80` 3-band režim +
   atributi) sa jednom stalnom punom bojom po tetrominu (I cijan, O žuta,
@@ -435,10 +451,11 @@ ERASE "ZDRAVO"             : REM briše ulaz iz direktorijuma
   se i u NEXT pregledu; trokanalna YM2149 muzika **Korobeiniki (Tetris
   tema)** sa basom/harmonijom koja održava ritam i dok traju zvučni efekti;
   SFX za pomeranje, rotaciju, brzi pad, zaključavanje, brisanje linije, nivo
-  i kraj igre. BRK izlazi i vraća originalne atribute, port 0x80 i AY stanje.
+  i kraj igre. BRK izlazi na `READY` na vrhu i vraća originalne atribute,
+  port 0x80 i AY stanje.
 - Pregledač parsira GTP blokove (stari jednostruki i moderni višestruki),
-  upisuje RAM preko USB protokola, pokreće BASIC warm start (`0x0317`), a
-  zatim ukucaš `RUN` + `Enter`.
+  upisuje RAM preko USB protokola, briše ekran/vraća kursor i pokreće BASIC
+  warm start (`0x0317`), a zatim ukucaš `RUN` + `Enter`.
 - Alati za `.GTP` iz zajednice: `bin2gtp` / `gtp2wav` iz `jl-uboot-tool` i
   `mejs/galaksija`; vidi i `z88dk` cilj za Galaksiju.
 
@@ -455,8 +472,9 @@ Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
 ## 7. Stanje implementacije
 
 Svi dokumentovani v1 zahtevi (R1–R13) su implementirani:
-- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`) i `COLOR`/`PLOT`/`LINE`/`CIRCLE`
-  (ROM C `0x9000`–`0x9C00`) — vidi §5 i §6.
+- `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`), `COLOR`/`PLOT`/`LINE`/`CIRCLE`
+  (ROM C `0x9000`–`0x9C00`) i `HIRES`/`PIXEL` (ROM C `0x8430`/`0x8434`) —
+  vidi §5 i §6.
 - Portovi flash diska `0x84–0x88` i `DSAVE`/`DLOAD`/`DIR`/`ERASE` — vidi §6.
 - Hi-res bitmap režim preko porta `0x80` bit 3 i bitmap RAM-a
   `0xE600–0xFFFF` — vidi §4.
@@ -491,9 +509,10 @@ Z80 test usklađenosti.
   programa (npr. `TetrisPlus.gtp` je „PROGRAM BY DRAGOLJUB OBRADOVIĆ”,
   21.7.1988). `TetrisPlus2.gtp` i `JumpingJack2.gtp` su izmenjene verzije tih
   originalnih programa sa Galaksija 2.0 dodacima za boju i zvuk;
-  `FlappyBird2.gtp`, `BitmapDemo.gtp` i `AYTEST.GTP` su napravljeni za ovaj
-  projekat (`tools/make_bitmap_demo.py` gradi BitmapDemo.gtp samo stdlib-om;
-  `tools/make_flappy.py` gradi FlappyBird2.gtp uz SkoolKit).
+  `FlappyBird2.gtp`, `JetpackJoyride.gtp`, `BitmapDemo.gtp` i `AYTEST.GTP` su
+  napravljeni za ovaj projekat (`tools/make_bitmap_demo.py` gradi BitmapDemo.gtp
+  samo stdlib-om; `tools/make_flappy.py` i `tools/make_jetpack.py` grade
+  FlappyBird2.gtp i JetpackJoyride.gtp uz SkoolKit).
 - **Drugi projekti/biblioteke:**
   - [superzazu/z80](https://github.com/superzazu/z80) — MIT Z80 emulator jezgro
   - [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) i

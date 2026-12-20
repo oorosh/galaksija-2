@@ -20,10 +20,11 @@ How to use:
    block grid (see PROGRAMMING.HTML).
 4. Use LOAD .GTP to load tape programs. The SOFTWARE folder on this drive
    contains 57 classic Galaksija .gtp programs plus AYTEST.GTP,
-   BitmapDemo.gtp, JumpingJack2.gtp, TetrisPlus2.gtp and FlappyBird2.gtp.
+   BitmapDemo.gtp, JumpingJack2.gtp, TetrisPlus2.gtp, FlappyBird2.gtp and
+   JetpackJoyride.gtp.
    The SOFTWARE 2.0 folder contains the Galaksija 2.0-only programs
-   (AYTEST.GTP, BitmapDemo.gtp, FlappyBird2.gtp, JumpingJack2.gtp,
-   TetrisPlus2.gtp).
+   (AYTEST.GTP, BitmapDemo.gtp, FlappyBird2.gtp, JetpackJoyride.gtp,
+   JumpingJack2.gtp, TetrisPlus2.gtp).
    Pick one, wait for "Loaded ...", then type RUN and press Enter. AYTEST.GTP
    plays a three-note YM2149 tone, BitmapDemo.gtp shows hi-res 256x208 bitmap
    colour bands/checkerboard/title, JumpingJack2.gtp is Jumping Jack with row
@@ -32,14 +33,18 @@ How to use:
    colour per piece), Korobeiniki (Tetris theme) YM2149 music, and
    move/rotate/drop/lock/line/game-over sound effects, and FlappyBird2.gtp is
    an original Flappy Bird with a colourful block-graphics playfield and
-   YM2149 flap/score/crash effects (sound requires a click/keypress in the
-   page first so WebAudio can start; SPACE or Up flutters, SPACE retries,
+   YM2149 flap/score/crash effects, and JetpackJoyride.gtp is an original
+   Jetpack Joyride-style game with a colourful lab block-graphics playfield,
+   ceiling/floor electric zappers and YM2149 engine/coin/crash effects (sound requires a click/keypress in the
+   page first so WebAudio can start; SPACE or Up acts, SPACE retries,
    BRK exits to BASIC).
    Credits and sources for the classic games and projects are in README.md
    and section 8 of PROGRAMMING.HTML. Special thanks to Voja Antonić, the
    legend behind Galaksija.
-5. RESET resets the emulated machine and boots straight to READY; connection,
-   load and error messages appear in the status line below the buttons.
+5. RESET resets the emulated machine and boots straight to READY. The lower
+   status panel shows connection state, loading progress (percentage bar),
+   the next step, and clear errors; the TV overlay prompts you to click the
+   screen whenever a connection is needed.
 
 Keys:
   Enter = RET, Backspace/Left = left arrow/delete, Esc = BRK,

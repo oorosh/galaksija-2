@@ -1,4 +1,4 @@
-# Galaksija 2.0 — Hardware Contract (draft)
+# Galaksija 2.0 — Hardware Contract
 
 The emulator is the **reference implementation** for an imaginary 1986
 Yugoslav successor to the Galaksija. Anything presented as a Galaksija 2.0
@@ -108,6 +108,11 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
   force rewriting the existing 2.0 software for no gain on the spec machine.
   Software uses the documented plane addresses
   (`0xE000`/`0xE200`/`0xE400`) and bitmap base `0xE600`.
+- **Reset defaults in real hardware:** ROM C cold boot writes port `0x80 = 1`
+  and fills the attribute/bitmap RAM with the documented reset values
+  (`0x0F`, `0xFF`, `0x0F`, `0x00`). Ordinary SRAM therefore needs no power-on
+  clear; the values are restored on every CPU reset through the port `0x82`
+  boot overlay.
 
 ### 2. No boot animation (removed)
 
@@ -237,10 +242,13 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
     `0x8000: JP 0x8010`). ROM C init at `0x8010` clears port `0x82` (leaving
     ROM A visible), sets IM 1 and `IY = 0x00FD` (ROM A IRQ return target),
     detects RAM (`0x27FF..`), stores `RAMTOP+1` at `0x2A6A` (16 KB SRAM ends
-    at `0x67FF`), sets `SP = 0x2BAD`, initialises ROM B at `0x1000`, patches
-    the RAM BASIC command link `JP` at `0x2BA9` (operand `0x2BAA`) to jump to
-    ROM C link `0x8060`, and enters ROM A BASIC `NEW` (`0x0CD3` then
-    `0x0067`). Result is the normal Galaksija `@'READY` prompt.
+    at `0x67FF`), sets `SP = 0x2BAD`, writes port `0x80 = 1` and clears the
+    attribute/bitmap RAM defaults (`0xE000–0xE5FF` and `0xE600–0xFFFF`),
+    initialises ROM B at `0x1000`, patches the RAM BASIC command link `JP`
+    at `0x2BA9` (operand `0x2BAA`) to jump to ROM C link `0x8060`, and enters
+    ROM A BASIC `NEW` (`0x0CD3` then `0x0067`). Result is the normal Galaksija
+    `@'READY` prompt. The port `0x82` latch must preset to `1` at hardware
+    reset so this boot path is entered.
 - **Command dispatch:** ROM C link `0x8060` uses ROM A's keyword recognizer
   (`0x039A`) with ROM C's keyword table at `0x8100`. Table entries are plain
   ASCII keyword bytes followed by `(0xA0 | page)` and a handler offset byte;
@@ -320,6 +328,43 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
   bitmap RAM is streamed in `RSP_BITMAP 0x85` (6,656 bytes) whenever it
   changes while bitmap mode is active (transport only, not hardware).
 
+## 8. Real-hardware build requirements
+
+These are physical-board requirements implied by the ROMs and the contract
+above; the emulator implements the corresponding behaviour:
+
+- **I/O port decode uses `A7–A0` only.** `A15–A8` must be ignored. ROM C uses
+  `OUT (n),A` / `IN A,(n)` with arbitrary accumulator values (the Z80 drives
+  them onto `A15–A8`), so a full 16-bit decode would miss the ports.
+- **16 KB working SRAM decode.** Either one 32K×8 62256 (upper select lines
+  tied so only `0x2800–0x67FF` is enabled), or two 8K×8 6264-class chips with
+  the same `A0–A12` connection: chip 1 enabled for `0x2800–0x3FFF` and
+  `0x6000–0x67FF` (6 KB + 2 KB), chip 2 enabled for `0x4000–0x5FFF` (8 KB).
+  Both mappings expose exactly `0x2800–0x67FF` (16 KB) and leave
+  `0x6800–0xDFFF` unmapped.
+- **Unmapped reads return `0xFF`.** Provide data-bus pull-ups or decoder
+  drive-high for `0x6800–0xDFFF` and other unmapped ranges. ROM C RAM probing
+  stops at `0x6800` only when the unpopulated byte reads nonzero; an open bus
+  reading `0x00` would run past the 16 KB RAM. YM2149 ports are write-only and
+  read `0xFF`. The write to `0x27FF` during RAM probing must be ignored or
+  harmless to the peripheral/cassette circuitry.
+- **Reset latches and readback.** Port `0x82` bit 0 must preset to `1` on
+  hardware reset (boot overlay); port `0x80` must preset to `1` and be
+  readable (ROM C writes it too); the disk pointer/offset/error state resets
+  to zero; disk contents remain non-volatile.
+- **Video SRAM access arbitration.** The 8 KB `0xE000–0xFFFF` video SRAM is
+  read by the display circuit and read/written by the Z80. Use dual-port SRAM
+  or time-multiplexed arbitration with read-after-write coherence (PIXEL/PLOT
+  do read-modify-write) at the video dot-clock rate.
+- **Storage write buffering / commit.** The disk ports must accept back-to-back
+  byte writes at Z80 bus speed. Use battery-backed SRAM, or buffer sectors in
+  fast SRAM and commit to EEPROM/flash on command `0x02`; the commit must be
+  complete before reset/power-off (stall the Z80 with `/WAIT` if needed), since
+  ROM C does not poll the busy bit after issuing commit. A blank disk must read
+  `0xFF`.
+- **Video RAM initialisation.** Covered by ROM C cold boot (§1/§6); no extra
+  power-on clear circuit is required for the attribute/bitmap SRAM.
+
 ## Feature freeze checklist
 
 - [x] Keep colour attribute planes at `0xE000-0xE5FF` as the normative memory aperture (16 KB spec RAM ends at `0x67FF`)
@@ -327,7 +372,8 @@ is the video board's 8 KB SRAM aperture: 512×3 bytes of colour attributes at
 - [x] Remove boot animation; emulator and real hardware boot straight to `@'READY`
 - [x] Define YM2149 ports/clock, implement emulation + BASIC `SOUND`/`PLAY` in ROM C, conformance tone ROM in tests
 - [x] Define flash-disk storage ports/ROM API and implement in emulator
-- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`DSAVE`/`DLOAD`/`DIR`/`ERASE`)
+- [x] Define ROM C (8 KB at `0x8000–0x9FFF`), port `0x82` boot overlay and BASIC command link (`SOUND`/`PLAY`/`COLOR`/`PLOT`/`LINE`/`CIRCLE`/`HIRES`/`PIXEL`/`DSAVE`/`DLOAD`/`DIR`/`ERASE`)
 - [x] Add Galaksija 1 regression suite (boot, BASIC, real .GTP programs) — `tests/run.sh`
 - [x] Add 2.0 conformance programs (colour, sound, ROM C graphics, flash disk storage, hi-res bitmap)
 - [x] Extend video aperture `0xE000-0xFFFF` with 6,656-byte hi-res bitmap RAM and port `0x80` bit 3 mode
+- [x] ROM C cold boot initializes video attribute/bitmap reset defaults and port `0x80 = 1` for real SRAM

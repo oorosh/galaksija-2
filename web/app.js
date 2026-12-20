@@ -19,6 +19,11 @@ const loadBtn = document.getElementById('load');
 const manualBtn = document.getElementById('manual');
 const fileEl = document.getElementById('file');
 const statusEl = document.getElementById('status');
+const hintEl = document.getElementById('hint');
+const progressEl = document.getElementById('progress');
+const progressBar = document.getElementById('progress-bar');
+const screenHintEl = document.getElementById('screen-hint');
+const loadBtnLabel = loadBtn ? loadBtn.textContent : 'Učitaj .GTP';
 
 let font = null;
 const screen = new Uint8Array(512);
@@ -34,6 +39,8 @@ let dirty = true;
 let port = null, reader = null, writer = null;
 let connected = false;
 let videoStarted = false;
+let loading = false;
+let resetPending = false;
 let writeChain = Promise.resolve();
 let noiseSeed = 0x19860562;
 let lastNoiseTime = 0;
@@ -134,7 +141,7 @@ function initAudio() {
   }
   audioCtx = new AC();
   if (!audioCtx.audioWorklet) {
-    console.error('AudioWorklet not supported');
+    console.error('AudioWorklet nije podržan');
     audioInitPromise = Promise.resolve();
     return audioInitPromise;
   }
@@ -156,7 +163,7 @@ function initAudio() {
     audioFilter.connect(audioGain);
     audioGain.connect(audioCtx.destination);
   }).catch(err => {
-    console.error('AudioWorklet init failed:', err);
+    console.error('Inicijalizacija AudioWorklet-a nije uspela:', err);
   });
   return audioInitPromise;
 }
@@ -191,6 +198,66 @@ function setStatus(msg, kind) {
   statusEl.className = 'status' + (kind ? ' ' + kind : '');
 }
 
+function setHint(msg) {
+  if (hintEl) hintEl.textContent = msg || '';
+}
+
+function setProgress(frac) {
+  if (!progressEl || !progressBar) return;
+  if (frac == null) {
+    progressEl.hidden = true;
+    progressBar.style.width = '0%';
+    progressEl.setAttribute('aria-valuenow', '0');
+    return;
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
+  progressEl.hidden = false;
+  progressBar.style.width = pct + '%';
+  progressEl.setAttribute('aria-valuenow', String(pct));
+}
+
+function setScreenHint(msg) {
+  if (screenHintEl) screenHintEl.textContent = msg || '';
+}
+
+function setBusy(on) {
+  loading = on;
+  const disabled = !connected || on;
+  if (resetBtn) resetBtn.disabled = disabled;
+  if (loadBtn) {
+    loadBtn.disabled = disabled;
+    loadBtn.textContent = on ? 'Učitavam…' : loadBtnLabel;
+  }
+}
+
+function formatBytes(n) {
+  return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
+}
+
+function screenContains(needle) {
+  for (let y = 0; y < ROWS; y++) {
+    let row = '';
+    for (let x = 0; x < COLS; x++) {
+      const c = screen[y * COLS + x] & 0x7F;
+      row += (c >= 32 && c < 127) ? String.fromCharCode(c) : ' ';
+    }
+    if (row.includes(needle)) return true;
+  }
+  return false;
+}
+
+function showConnectedHint() {
+  setStatus('Povezano — slika uživo', 'ok');
+  setHint('Pritisni Učitaj .GTP da izabereš program ili kucaj BASIC komande na TV-u.');
+}
+
+function checkResetDone() {
+  if (!resetPending || !screenContains('READY')) return;
+  resetPending = false;
+  setStatus("Mašina resetovana — @'READY prompt je spreman.", 'ok');
+  setHint('Ukucaj BASIC komandu ili učitaj program pomoću Učitaj .GTP.');
+}
+
 function base64ToBytes(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -208,8 +275,8 @@ function loadFont() {
     font = new Uint8Array(buf);
     dirty = true;
   }).catch(err => {
-    console.error('Could not load font8.bin:', err);
-    setStatus('Could not load font8.bin: ' + err.message, 'err');
+    console.error('Ne mogu da učitam font8.bin:', err);
+    setStatus('Ne mogu da učitam font8.bin: ' + err.message, 'err');
   });
 }
 
@@ -384,8 +451,9 @@ function sendFrame(type, payload) {
   if (!writer) return;
   const bytes = makeFrame(type, payload);
   writeChain = writeChain.then(() => writer.write(bytes)).catch(err => {
-    console.error('USB write failed:', err);
-    setStatus('USB write failed: ' + err.message, 'err');
+    console.error('USB upis nije uspeo:', err);
+    setStatus('USB upis nije uspeo: ' + err.message, 'err');
+    setHint('Proveri USB kabl, pa klikni TV da se ponovo povežeš.');
   });
 }
 
@@ -399,7 +467,7 @@ function waitAck(timeoutMs = 1500) {
     const finish = (ok) => {
       clearTimeout(timer);
       if (ackResolve === onAck) ackResolve = null;
-      ok ? resolve() : reject(new Error('timeout waiting for RP2040 ACK'));
+      ok ? resolve() : reject(new Error('nema odgovora od RP2040'));
     };
     const onAck = () => finish(true);
     const timer = setTimeout(() => finish(false), timeoutMs);
@@ -505,8 +573,8 @@ async function readLoop() {
       }
     } catch (err) {
       if (connected) {
-        console.error('USB read error:', err);
-        setStatus('USB read error: ' + err.message, 'err');
+        console.error('USB greška pri čitanju:', err);
+        setStatus('USB čitanje nije uspelo: ' + err.message, 'err');
       }
     } finally {
       try { reader.releaseLock(); } catch (_) {}
@@ -572,7 +640,8 @@ function rxByte(b) {
         colorExt = (flags & 2) !== 0;
         colorHalf = (flags & 4) !== 0;
         hiRes = (flags & 8) !== 0;
-        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
+        if (!videoStarted) { videoStarted = true; resetPending = false; showConnectedHint(); }
+        else checkResetDone();
         dirty = true;
       } else if (b === rxSum && rxType === RSP_SCREEN && rxLen === 512) {
         screen.set(rxScreen);
@@ -580,7 +649,8 @@ function rxByte(b) {
         colorExt = false;
         colorHalf = false;
         hiRes = false;
-        if (!videoStarted) { videoStarted = true; setStatus('Connected — video live', 'ok'); }
+        if (!videoStarted) { videoStarted = true; resetPending = false; showConnectedHint(); }
+        else checkResetDone();
         dirty = true;
       } else if (b === rxSum && rxType === RSP_BITMAP && rxLen === BITMAP_SIZE) {
         bitmap.set(rxBuf);
@@ -610,29 +680,39 @@ function isGalaksijaPort(p) {
 async function openPort(p, isAuto) {
   if (connecting || connected || !p) return;
   connecting = true;
+  setStatus('Povezivanje sa Galaksijom 2.0…', 'busy');
+  setHint('Dozvoli pristup serijskom portu Galaksije 2.0 ako te pregledač pita.');
+  setScreenHint('Povezivanje…');
   try {
     await p.open({ baudRate: 115200, bufferSize: 4096 });
     port = p;
     writer = port.writable.getWriter();
     connected = true;
     document.body.classList.add('connected');
-    resetBtn.disabled = false;
-    loadBtn.disabled = false;
+    setBusy(false);
     videoStarted = false;
+    resetPending = false;
     colorExt = false;
     colorHalf = false;
     audioClear();
     unlockAudio();
     writeChain = Promise.resolve();
+    setStatus('Povezano — čekam sliku…', 'busy');
+    setHint('Pritisni Učitaj .GTP da izabereš program ili kucaj BASIC komande na TV-u.');
     readLoop();
   } catch (err) {
     if (port === p) port = null;
     writer = null;
     connected = false;
     document.body.classList.remove('connected');
+    setScreenHint('Klikni TV za povezivanje');
     if (!isAuto) {
-      console.error('Could not connect:', err);
-      setStatus('Could not connect: ' + err.message, 'err');
+      console.error('Ne mogu da se povežem:', err);
+      setStatus('Ne mogu da se povežem: ' + err.message, 'err');
+      setHint('Klikni TV da pokušaš povezivanje ponovo.');
+    } else {
+      setStatus('Klikni TV ekran da se povežeš sa Galaksijom 2.0.', 'busy');
+      setHint('1. Klikni TV za povezivanje → 2. Učitaj .GTP → 3. Ukucaj RUN + Enter');
     }
   } finally {
     connecting = false;
@@ -641,11 +721,13 @@ async function openPort(p, isAuto) {
 
 async function connect() {
   if (!('serial' in navigator)) {
-    setStatus('Web Serial not supported — use Chrome, Edge or Chromium.', 'err');
+    setStatus('Web Serial nije podržan — koristi Chrome, Edge ili Chromium.', 'err');
     return;
   }
   if (requesting || connecting) return;
   requesting = true;
+  setStatus('Izaberi USB port Galaksije 2.0 u prozoru pregledača…', 'busy');
+  setHint('Izaberi "Galaksija 2.0" na listi portova i klikni Poveži.');
   try {
     const p = await navigator.serial.requestPort();
     requesting = false;
@@ -653,8 +735,15 @@ async function connect() {
   } catch (err) {
     requesting = false;
     port = null; writer = null; connected = false;
-    console.error('Could not connect:', err);
-    setStatus('Could not connect: ' + err.message, 'err');
+    console.error('Ne mogu da se povežem:', err);
+    if (err && err.name === 'NotFoundError') {
+      setStatus('Serijski port nije izabran — klikni TV da pokušaš ponovo.', 'err');
+      setHint('Proveri da je ploča priključena, pa klikni TV da izabereš port.');
+    } else {
+      setStatus('Ne mogu da se povežem: ' + err.message, 'err');
+      setHint('Klikni TV da pokušaš povezivanje ponovo.');
+    }
+    setScreenHint('Klikni TV za povezivanje');
   }
 }
 
@@ -683,7 +772,12 @@ async function disconnect() {
   colorExt = false;
   colorHalf = false;
   audioClear();
-  setStatus('Disconnected — click the TV to connect.');
+  setProgress(null);
+  setBusy(false);
+  resetPending = false;
+  setStatus('Prekinuta veza — klikni TV ekran za povezivanje.', 'busy');
+  setHint('Ponovo se poveži klikom na TV ekran; program na ploči nastavlja da radi.');
+  setScreenHint('Klikni TV za povezivanje');
 }
 
 tvEl.addEventListener('click', () => {
@@ -693,9 +787,20 @@ tvEl.addEventListener('click', () => {
 resetBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   resetBtn.blur();
-  if (connected) {
+  if (connected && !loading) {
     releaseAll();
+    resetPending = true;
+    setProgress(null);
+    setStatus('Resetovanje Galaksije 2.0…', 'busy');
+    setHint("Podizanje na originalni @'READY prompt.");
     sendFrame(CMD_RESET, new Uint8Array(0));
+    setTimeout(() => {
+      if (resetPending && connected) {
+        resetPending = false;
+        setStatus('Reset poslat — još čekam sliku…', 'err');
+        setHint('Proveri USB kabl i klikni TV da se ponovo povežeš ako treba.');
+      }
+    }, 3000);
   }
 });
 
@@ -741,14 +846,18 @@ function parseGtpBytes(bytes) {
       return { name: '', writes: [{ addr: start, data: bytes.subarray(10, 10 + (stop - start)) }] };
     }
   }
-  throw new Error('Unrecognised .GTP format');
+  throw new Error('Neprepoznat .GTP format');
 }
 
 async function loadGtp(bytes, filename) {
   const parsed = parseGtpBytes(bytes);
   const label = parsed.name || filename;
-  setStatus(`Loading ${label} ...`);
-  let total = 0;
+  const total = parsed.writes.reduce((n, w) => n + w.data.length, 0);
+  resetPending = false;
+  setProgress(0);
+  setStatus(`Učitavam ${label} — 0% (0 / ${formatBytes(total)})`, 'busy');
+  setHint('Prenosim program na Galaksiju 2.0 preko USB-a…');
+  let done = 0;
   for (const w of parsed.writes) {
     for (let off = 0; off < w.data.length; off += 1024) {
       const chunk = w.data.subarray(off, Math.min(off + 1024, w.data.length));
@@ -758,11 +867,16 @@ async function loadGtp(bytes, filename) {
       payload[1] = (addr >> 8) & 0xFF;
       payload.set(chunk, 2);
       await sendFrameAck(CMD_WRITE_MEM, payload);
-      total += chunk.length;
+      done += chunk.length;
+      const frac = total ? done / total : 1;
+      setProgress(frac);
+      setStatus(`Učitavam ${label} — ${Math.round(frac * 100)}% (${formatBytes(done)} / ${formatBytes(total)})`, 'busy');
     }
   }
   await sendFrameAck(CMD_WARM_START, new Uint8Array(0));
-  setStatus(`Loaded ${label} (${total} bytes) — type RUN and press Enter.`, 'ok');
+  setProgress(null);
+  setStatus(`Učitano ${label} (${formatBytes(done)}) — sada ukucaj RUN i pritisni Enter.`, 'ok');
+  setHint('Program je u RAM-u. Ukucaj RUN + Enter na TV-u; Esc (BRK) izlazi iz većine 2.0 igara.');
 }
 
 loadBtn.addEventListener('click', (e) => {
@@ -780,13 +894,21 @@ manualBtn.addEventListener('click', (e) => {
 fileEl.addEventListener('change', async () => {
   const file = fileEl.files && fileEl.files[0];
   fileEl.value = '';
-  if (!file || !connected) return;
+  if (!file || !connected || loading) return;
+  setBusy(true);
+  setStatus(`Čitam ${file.name}…`, 'busy');
+  setHint('Proveravam .GTP datoteku pre prenosa na Galaksiju 2.0.');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!connected) throw new Error('uređaj je odspojen');
     await loadGtp(bytes, file.name);
   } catch (err) {
-    console.error('Load failed:', err.message);
-    setStatus('Load failed: ' + err.message, 'err');
+    console.error('Učitavanje nije uspelo:', err.message);
+    setProgress(null);
+    setStatus('Učitavanje nije uspelo: ' + err.message, 'err');
+    setHint('Izaberi ispravan Galaksija .GTP program i ne prekidaj USB vezu.');
+  } finally {
+    setBusy(false);
   }
 });
 
@@ -798,6 +920,14 @@ navigator.serial?.addEventListener('connect', (e) => {
   if (!connected && isGalaksijaPort(e.target)) openPort(e.target, true);
 });
 
+if (!('serial' in navigator)) {
+  setStatus('Web Serial nije podržan — otvori ovu stranicu u Chrome, Edge ili Chromium.', 'err');
+  setHint('Web Serial je potreban za povezivanje sa Galaksija 2.0 USB uređajem.');
+  setScreenHint('Web Serial nije dostupan');
+} else {
+  setStatus('Klikni TV ekran da se povežeš sa Galaksijom 2.0.', 'busy');
+  setHint('1. Klikni TV za povezivanje → 2. Učitaj .GTP → 3. Ukucaj RUN + Enter');
+}
 loadFont();
 autoConnect();
 setInterval(() => {

@@ -107,6 +107,10 @@ code_lines = [
     "  LD BC,511",
     "  LD (HL),$0F",
     "  LDIR",
+    "  LD HL,$2A68",           # ROM A screen cursor pointer -> 0x2800
+    "  LD (HL),$00",
+    "  INC HL",
+    "  LD (HL),$28",
     "  LD SP,(fl_spsave)",
     "  RET",
 
