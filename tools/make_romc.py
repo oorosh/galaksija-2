@@ -405,7 +405,6 @@ def build():
 
     # --- SOUND reg,data (Galaxy Plus compatible raw YM2149 write) --------
     a.at(SOUND_CMD)
-    a.pop_af()
     a.rst8()                    # EVALNUM reg -> HL
     a.ld_a_l()
     a.out_n_a(0xBE)
@@ -654,7 +653,6 @@ def build():
 
     # --- DSAVE "NAME" -----------------------------------------------------
     a.label("dsave_cmd")
-    a.pop_af()
     a.call_nn("disk_enter")
     a.call_nn("disk_parse_name")
     a.jp_c("disk_fail")
@@ -762,7 +760,6 @@ def build():
 
     # --- DLOAD "NAME" -----------------------------------------------------
     a.label("dload_cmd")
-    a.pop_af()
     a.call_nn("disk_enter")
     a.call_nn("disk_parse_name")
     a.jp_c("disk_fail")
@@ -796,7 +793,6 @@ def build():
 
     # --- DIR --------------------------------------------------------------
     a.label("dir_cmd")
-    a.pop_af()
     a.call_nn("disk_enter")
     a.xor_a()
     a.label("dir_lp")
@@ -826,7 +822,6 @@ def build():
 
     # --- ERASE "NAME" -----------------------------------------------------
     a.label("erase_cmd")
-    a.pop_af()
     a.call_nn("disk_enter")
     a.call_nn("disk_parse_name")
     a.jp_c("disk_fail")
@@ -840,7 +835,6 @@ def build():
 
     # --- PLAY channel,note,duration --------------------------------------
     a.at(PLAY_CMD)
-    a.pop_af()
     a.push_ix()                 # save original IX (restored on return/error)
     a.rst8()                    # channel -> HL
     a.ld_a_l()
@@ -1043,7 +1037,6 @@ def build():
 
     # --- COLOR bg,fg (page 4, 0x9000) ------------------------------------
     a.at(COLOR_CMD)
-    a.pop_af()
     a.rst8()                    # bg -> HL
     a.ld_a_h()
     a.or_a()
@@ -1117,7 +1110,6 @@ def build():
 
     # --- HIRES on/off (page 1 stub, code in page 4 free space) -----------
     a.label("hires_cmd")
-    a.pop_af()
     a.rst8()                    # 0/1 -> HL
     a.ld_a_h()
     a.or_a()
@@ -1139,7 +1131,6 @@ def build():
 
     # --- PIXEL x,y,c (hi-res bitmap pixel, also PLOT in bitmap mode) ------
     a.label("pixel_cmd")
-    a.pop_af()
     a.label("pixel_parse")
     a.push_ix()
     a.rst8()                    # x 0..255
@@ -1234,7 +1225,6 @@ def build():
 
     # --- PLOT x,y,c (page 5, 0x9400) -------------------------------------
     a.at(PLOT_CMD)
-    a.pop_af()
     a.in_a_n(0x80)
     a.and_n(0x08)
     a.jp_nz("pixel_parse")      # bitmap mode: PLOT = hi-res PIXEL
@@ -1283,7 +1273,6 @@ def build():
     # +8 err, +10 e2; +16 saved IX, +18 saved DE, +20 y2, +22 x2,
     # +24 y1, +26 x1.
     a.at(LINE_CMD)
-    a.pop_af()
     a.in_a_n(0x80)
     a.and_n(0x08)
     a.jp_nz("hline_cmd")        # bitmap mode: hi-res pixel LINE
@@ -1414,35 +1403,43 @@ def build():
     a.add_hl_sp()
     a.push_hl()
     a.pop_ix()
-    a.ld_a_ix(26); a.ld_ix_a(0)
-    a.ld_a_ix(24); a.ld_ix_a(1)
-    a.ld_a_ix(22); a.ld_ix_a(2)
-    a.ld_a_ix(20); a.ld_ix_a(3)
+    a.ld_a_ix(26); a.ld_ix_a(0)   # x = x1
+    a.ld_a_ix(24); a.ld_ix_a(1)   # y = y1
+    a.ld_a_ix(22); a.ld_ix_a(2)   # x2
+    a.ld_a_ix(20); a.ld_ix_a(3)   # y2
+    # frame: +4 sx, +5 sy, +8/+9 dx, +10/+11 dy, +12/+13 err, +14/+15 e2
+    # 16-bit dx/dy/err/e2 so full-screen diagonals do not overflow.
     a.ld_a_ix(2)
     a.sub_ix(0)
     a.jr_nc("hline_dx_pos")
     a.neg()
-    a.ld_ix_a(4)
-    a.ld_a_n(0xFF); a.ld_ix_a(6)
+    a.ld_ix_a(8)
+    a.ld_ix_n(9, 0)
+    a.ld_ix_n(4, 0xFF)
     a.jr_nn("hline_dx_done")
     a.label("hline_dx_pos")
-    a.ld_ix_a(4)
-    a.ld_a_n(1); a.ld_ix_a(6)
+    a.ld_ix_a(8)
+    a.ld_ix_n(9, 0)
+    a.ld_ix_n(4, 1)
     a.label("hline_dx_done")
     a.ld_a_ix(3)
     a.sub_ix(1)
     a.jr_nc("hline_dy_pos")
     a.neg()
-    a.ld_ix_a(5)
-    a.ld_a_n(0xFF); a.ld_ix_a(7)
+    a.ld_ix_a(10)
+    a.ld_ix_n(11, 0)
+    a.ld_ix_n(5, 0xFF)
     a.jr_nn("hline_dy_done")
     a.label("hline_dy_pos")
-    a.ld_ix_a(5)
-    a.ld_a_n(1); a.ld_ix_a(7)
+    a.ld_ix_a(10)
+    a.ld_ix_n(11, 0)
+    a.ld_ix_n(5, 1)
     a.label("hline_dy_done")
-    a.ld_a_ix(4)
-    a.sub_ix(5)
-    a.ld_ix_a(8)
+    a.ld_l_ix(8); a.ld_h_ix(9)     # HL = dx
+    a.ld_e_ix(10); a.ld_d_ix(11)   # DE = dy
+    a.or_a()
+    a.sbc_hl_de()                  # err = dx - dy
+    a.ld_ix_l(12); a.ld_ix_h(13)
     a.label("hline_loop")
     a.ld_a_ix(0); a.ld_b_a()
     a.ld_a_ix(1); a.ld_c_a()
@@ -1452,31 +1449,37 @@ def build():
     a.ld_a_ix(1); a.cp_ix(3)
     a.jp_z("hline_done")
     a.label("hline_step")
-    a.ld_a_ix(8)
-    a.add_a_a()
-    a.ld_ix_a(10)
-    a.ld_a_ix(10)
-    a.add_a_ix(5)
+    a.ld_l_ix(12); a.ld_h_ix(13)   # err
+    a.add_hl_hl()
+    a.ld_ix_l(14); a.ld_ix_h(15)   # e2 = 2*err
+    a.ld_e_ix(10); a.ld_d_ix(11)   # dy
+    a.add_hl_de()                  # HL = e2 + dy
+    a.bit7_h()
+    a.jr_nz("hline_cond2")         # negative -> not > 0
+    a.ld_a_h()
+    a.or_l()
+    a.jr_z("hline_cond2")          # zero -> not > 0
+    a.ld_l_ix(12); a.ld_h_ix(13)   # err -= dy
+    a.ld_e_ix(10); a.ld_d_ix(11)
     a.or_a()
-    a.jr_z("hline_cond2")
-    a.bit7_a()
-    a.jr_nz("hline_cond2")
-    a.ld_a_ix(8)
-    a.sub_ix(5)
-    a.ld_ix_a(8)
+    a.sbc_hl_de()
+    a.ld_ix_l(12); a.ld_ix_h(13)
     a.ld_a_ix(0)
-    a.add_a_ix(6)
+    a.add_a_ix(4)                  # x += sx
     a.ld_ix_a(0)
     a.label("hline_cond2")
-    a.ld_a_ix(10)
-    a.sub_ix(4)
-    a.bit7_a()
-    a.jp_z("hline_loop")
-    a.ld_a_ix(8)
-    a.add_a_ix(4)
-    a.ld_ix_a(8)
+    a.ld_l_ix(14); a.ld_h_ix(15)   # e2
+    a.ld_e_ix(8); a.ld_d_ix(9)     # dx
+    a.or_a()
+    a.sbc_hl_de()                  # HL = e2 - dx
+    a.bit7_h()
+    a.jr_z("hline_loop")           # >= 0 -> no y step
+    a.ld_l_ix(12); a.ld_h_ix(13)   # err += dx
+    a.ld_e_ix(8); a.ld_d_ix(9)
+    a.add_hl_de()
+    a.ld_ix_l(12); a.ld_ix_h(13)
     a.ld_a_ix(1)
-    a.add_a_ix(7)
+    a.add_a_ix(5)                  # y += sy
     a.ld_ix_a(1)
     a.jp_nn("hline_loop")
     a.label("hline_done")
@@ -1614,7 +1617,6 @@ def build():
     # IX frame: +0 x, +1 y, +2 d_lo, +3 d_hi, +4 dx, +5 dy;
     # +16 saved IX, +18 saved DE, +20 r, +22 y, +24 x.
     a.at(CIRCLE_CMD)
-    a.pop_af()
     a.in_a_n(0x80)
     a.and_n(0x08)
     a.jp_nz("hcirc_cmd")        # bitmap mode: hi-res pixel CIRCLE

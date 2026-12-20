@@ -238,11 +238,11 @@ noise shift `f = clock / (16 × NP)`; envelope 32 half-steps of
 ROM C is already linked at boot; no `USR(4096)` needed for these commands:
 
 ```basic
-SOUND 0,180      : REM select AY R0, write 180
-SOUND 1,1        : REM select AY R1, write 1 (TP = 436 ~ 440 Hz)
-SOUND 8,15       : REM channel A volume 15
-SOUND 7,254      : REM mixer: tone A only, noise off
-PLAY 1,60,25     : REM channel B, MIDI 60 (C4), 25 ticks = 0.5 s, then mute
+SOUND 0,180
+SOUND 1,1
+SOUND 8,15
+SOUND 7,254
+PLAY 1,60,25
 ```
 
 - `SOUND reg,data` writes `data` to AY register `reg & 15` (same register
@@ -258,11 +258,10 @@ PLAY 1,60,25     : REM channel B, MIDI 60 (C4), 25 ticks = 0.5 s, then mute
 
 ### Test tone from BASIC using ROM B `OUT`
 
-ROM B provides `OUT port,value`. Initialise ROM B first with `A=USR(4096)`
-(one-time per reset), then at `READY`:
+ROM B is already linked at boot (as is ROM C), so `OUT port,value` works
+directly at the `READY` prompt:
 
 ```basic
-A=USR(4096)
 OUT 0,7
 OUT 1,254
 OUT 0,8
@@ -325,11 +324,11 @@ top-bottom). Block characters are `0x80 | mask` (bits 0=top-left,
 1=top-right, 2=middle-left, 3=middle-right, 4=bottom-left, 5=bottom-right).
 
 ```basic
-COLOR 2,14                 : REM red background, yellow foreground, all cells
-PLOT 10,10,1               : REM set one block at x=10,y=10
-PLOT 10,10,0               : REM clear that block
-LINE 0,45,63,45            : REM horizontal line near the bottom
-CIRCLE 32,24,10            : REM circle outline in the middle
+COLOR 2,14
+PLOT 10,10,1
+PLOT 10,10,0
+LINE 0,45,63,45
+CIRCLE 32,24,10
 ```
 
 - `COLOR bg,fg`: `bg`, `fg` 0–15 (Jadran 16 palette, §4). Sets all 512 cells
@@ -351,14 +350,15 @@ CIRCLE 32,24,10            : REM circle outline in the middle
 ### BASIC 2.0 hi-res bitmap commands (ROM C)
 
 ```basic
-HIRES 1                  : REM switch to colour hi-res bitmap (port 0x80 = 9)
-COLOR 0,15               : REM black background / paper fg (keeps bitmap mode)
-PIXEL 10,10,1            : REM set pixel at x=10,y=10 (x 0..255, y 0..207)
-PIXEL 10,10,0            : REM clear that pixel
-PLOT 20,20,1             : REM in bitmap mode PLOT = PIXEL
-LINE 0,0,255,207         : REM hi-res Bresenham line, sets pixels on
-CIRCLE 128,104,40        : REM hi-res midpoint circle outline (r 0..207)
-HIRES 0                  : REM return to text/block mode
+10 HIRES 1
+20 COLOR 0,15
+30 PIXEL 10,10,1
+40 PIXEL 10,10,0
+50 PLOT 20,20,1
+60 LINE 0,0,255,207
+70 CIRCLE 128,104,40
+80 HIRES 0
+RUN
 ```
 
 - `HIRES n`: `0` = colour text/block mode (port `0x80 = 1`), `1` = colour
@@ -399,12 +399,12 @@ flash and the image is loaded at boot; host builds keep it in RAM).
 
 ```basic
 10 PRINT "HELLO"
-DSAVE "HELLO"              : REM save BASIC program 0x2C36..(0x2C38)
+DSAVE "HELLO"
 NEW
-DIR                        : REM list saved files and byte sizes
-DLOAD "HELLO"              : REM load back into 0x2C36..
+DIR
+DLOAD "HELLO"
 RUN
-ERASE "HELLO"              : REM remove directory entry
+ERASE "HELLO"
 ```
 
 - Filenames are 1–8 characters inside quotes (folded to uppercase).

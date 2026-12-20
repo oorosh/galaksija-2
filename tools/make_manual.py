@@ -156,10 +156,6 @@ body { background: radial-gradient(ellipse at 50% 10%, #211a12 0%, var(--bg) 60%
 header { border:1px solid var(--line); border-radius:12px; padding:20px 24px 16px;
          background: linear-gradient(180deg,#1c1711,#120f0c); margin-bottom:20px;
          box-shadow: 0 12px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,235,200,.08); }
-.brand { display:flex; align-items:baseline; gap:10px; margin-bottom:6px; }
-.brand .ei { background:#c0261f; color:#fff; font-weight:800; font-style:italic;
-             padding:2px 8px; border-radius:2px; letter-spacing:.06em; }
-.brand .nis { color:#cfc9be; font-weight:700; letter-spacing:.16em; font-size:13px; }
 h1 { margin: 6px 0 2px; font-size: clamp(24px, 4vw, 38px); letter-spacing:.06em;
      text-transform: uppercase; color: var(--accent); }
 .sub { color: var(--dim); font-size: 13px; letter-spacing:.04em; }
@@ -216,7 +212,6 @@ def main():
 <body>
 <div class="wrap">
 <header>
-  <div class="brand"><span class="ei">EI</span><span class="nis">NIŠ</span></div>
   <h1>Galaksija 2.0</h1>
   <div class="sub">Programerski priručnik · RP2040 referentna mašina · 1986. paralelni univerzum</div>
 </header>
@@ -229,6 +224,15 @@ def main():
 </body>
 </html>
 """
+    # Keep the self-contained manual compact enough for the 320 KiB USB image:
+    # collapse CSS/HTML whitespace outside <pre> content (code is escaped).
+    def _min_css(m):
+        c = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
+        c = re.sub(r"\s+", " ", c)
+        c = re.sub(r"\s*([{}:;,])\s*", r"\1", c)
+        return "<style>" + c.replace(";}", "}").strip() + "</style>"
+    page = re.sub(r"<style>(.*?)</style>", _min_css, page, flags=re.S)
+    page = re.sub(r">\s+<", "><", page)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(page)
     print("wrote", OUT, len(page), "bytes,", len(toc), "sections")

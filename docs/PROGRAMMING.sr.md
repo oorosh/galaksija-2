@@ -1,13 +1,622 @@
 # Programiranje Galaksije 2.0
 
 Ovaj priručnik opisuje pisanje programa za referentni emulator Galaksije 2.0.
+Prvi deo (§1–§5) je praktičan kurs BASIC programiranja sa primerima koji rade na
+Galaksiji 2.0; zatim sledi hardverski opis mašine i 2.0 proširenja (§6–§13).
 Opisuje šta radi **trenutno**; svi dokumentovani v1 zahtevi su implementirani.
 Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
 `docs/REQUIREMENTS.md`.
 
 ---
 
-## 1. Šta trenutno radi
+## 1. Prvi koraci: programiranje u BASIC-u
+
+Na `READY` promptu radiš na dva načina:
+
+- **Komandni režim** — naredba bez broja linije izvršava se odmah posle RET (npr. `PRINT 2+2` ispisuje `4`).
+- **Programski režim** — linija koja počne brojem (npr. `10 PRINT "ZDRAVO"`) pamti se pod tim brojem i ne izvršava se. Program pokrećeš sa `RUN` + RET; linije se izvršavaju od najmanje ka najvećoj.
+
+Program se kuca **velikim slovima** (originalni karakter ROM nema mala slova). Na originalnoj tastaturi Č, Ć, Ž, Š su SHIFT+X/C/Z/S (u web TV-u ih kucaš normalno). Znak `"` se ne može upisati unutar teksta između navodnika; koristi `CHR$(34)`.
+
+### Prvi program
+
+Otkuci sledeće dve linije, pa `RUN`:
+
+```basic
+10 PRINT "ZDRAVO, GALAKSIJA!"
+20 PRINT "MOJ PRVI PROGRAM"
+RUN
+```
+
+Na ekranu se pojavljuje:
+
+```text
+ZDRAVO, GALAKSIJA!
+MOJ PRVI PROGRAM
+READY
+```
+
+`READY` ispisuje sam računar kada je program završio i spreman je za sledeću komandu.
+
+### Brojevi linija, LIST, NEW, EDIT i brisanje
+
+- Brojevi linija određuju redosled (ne moraju biti uzastopni); ostavi praznine (10, 20, 30...) za umetanje linije 15.
+- Isti broj linije zamenjuje staru liniju; samo broj + RET briše liniju.
+- `LIST` prikazuje program; `LIST 20` od linije 20. `RUN` pokreće od početka; `RUN 20` od linije 20. `NEW` briše program (ne i ekran/promenljive).
+- `EDIT 20` ispravlja liniju 20: strelice levo/desno pomeraju kursor, DEL briše znak desno, kucanje ubacuje, RET pamti, BRK odustaje.
+- BRK prekida program (`BREAK <linija>` + `READY`); DEL ga zaustavlja dok je pritisnut.
+- Linija ima najviše četiri reda ekrana (~128 znakova). Naredbe u istoj liniji razdvajaj sa `:`; `GOTO`/`CALL` ciljaju samo početak linije.
+
+### Komentari
+
+Linija koja počinje uzvičnikom `!` je komentar i računar je preskače:
+
+```basic
+10 ! OVO JE KOMENTAR
+20 PRINT "PROGRAM RADI"
+30 ! KRAJ
+RUN
+```
+
+Ako komentar ide iza naredbe u istoj liniji, pre `!` obavezno stavi dvotačku: `20 A=1 : ! KOMENTAR`. Bez dvotačke (`20 A=1 ! KOMENTAR`) računar prijavljuje `WHAT?`.
+
+### Poruke o grešci
+
+- `WHAT?` — pogrešna sintaksa/nepoznata naredba; ispisuje liniju sa `?` na mestu greške.
+- `HOW?` — nepostojeća linija u `GOTO`/`CALL`, broj van opsega, aritmetičko prekoračenje ili previše ugnježdenih `CALL`-ova.
+- `SORRY` — nema dovoljno memorije za program, nizove ili stringove.
+
+I 2.0 grafičke/zvučne naredbe daju `WHAT?` za neispravan argument; program se zaustavlja i ostaje u memoriji.
+
+---
+
+## 2. Brojevi, promenljive i tekst
+
+### Brojevi i računanje
+
+Galaksija BASIC računa sa realnim brojevima na oko šest značajnih cifara; decimalni deo se piše tačkom (`.`). Množenje se piše zvezdicom (`*`): `(2+3)*(4+1)` je ispravno, a `(2+3)(4+1)` daje `WHAT?`. Primeri u komandnom režimu:
+
+```basic
+PRINT 2+3*4
+PRINT (2+3)*4
+PRINT 7/2
+PRINT 1/3
+PRINT INT(7/2)
+PRINT INT(-2.9)
+PRINT &FF
+```
+
+```text
+ 14
+ 20
+ 3.5
+ .333333
+ 3
+-3
+ 255
+```
+
+Pozitivni brojevi imaju vodeći razmak (mesto za minus), a brojevi između -1 i 1 nemaju vodeću nulu. Van opsega -999999 do 999999 koristi se eksponencijalni zapis (`PRINT 1000000` → `1E+06`). `&` označava heksadecimalni broj: `&FF` je 255. `INT(x)` zaokružuje naniže (najveći ceo broj ≤ x): `INT(2.9)` je `2`, `INT(-2.9)` je `-3`.
+
+### Promenljive i INPUT
+
+Numeričke promenljive su pojedinačna slova `A`–`Z`. Važno: na početku (i posle `NEW`) numeričke promenljive i elementi niza nisu nula, nego `0.5` — zato im pre upotrebe dodeli početnu vrednost. Primer:
+
+```basic
+10 HOME
+20 S=370
+30 V=800
+40 T=S/V
+50 PRINT "VREME (SATI):";T
+60 PRINT "VREME (MINUTI):";T*60
+RUN
+```
+
+```text
+VREME (SATI): .4625
+VREME (MINUTI): 27.75
+```
+
+`INPUT` zaustavlja program, ispiše `?` i čeka broj + RET; možeš uneti i izraz (npr. `2+3`). Primer:
+
+```basic
+10 HOME
+20 PRINT "KOLIKO KILOMETARA?"
+30 INPUT S
+40 PRINT "KOLIKO SATI?"
+50 INPUT T
+60 PRINT "BRZINA JE";S/T;" KM/H"
+RUN
+```
+
+Ako uneseš `120`, pa `2`, dobijaš:
+
+```text
+KOLIKO KILOMETARA?
+?120
+KOLIKO SATI?
+?2
+BRZINA JE 60 KM/H
+```
+
+### PRINT: tekst, brojevi i pozicija na ekranu
+
+- `PRINT "TEKST"` ispisuje tekst i prelazi u novi red; `PRINT` sam ispisuje prazan red.
+- `PRINT A;B` spaja vrednosti neposredno (brojevi nose svoj razmak/minus); `PRINT A,B` prebacuje u kolone 8, 16, 24.
+- `PRINT "A";` na kraju ne prelazi u novi red.
+- `PRINT AT adresa, "TEKST";` ispisuje na `adresa = red*32 + kolona` (0–511); `;` na kraju čuva ostatak reda.
+
+```basic
+10 HOME
+20 PRINT "IME","RAZMER","OCENA"
+30 PRINT "ANA",5.5,4
+40 PRINT "MARKO",7,5
+RUN
+```
+
+```text
+IME     RAZMER  OCENA
+ANA      5.5     4
+MARKO    7       5
+```
+
+```basic
+10 HOME
+20 PRINT AT 0,"GORE";
+30 PRINT AT 32,"DRUGI RED";
+40 PRINT AT 150,"USRED REDA";
+RUN
+```
+
+`AT 0` je početak prvog reda, `AT 32` drugog, a `AT 150` peti red (red 4), kolona 22.
+`HOME` briše ekran i vraća kursor u gornji levi ugao. `HOME n` (1–512) štiti prvih `n` znakovnih mesta od skrolovanja (npr. `HOME 64` prva dva reda; `HOME 512` isključuje spori skrol); običan `HOME` poništava zaštitu.
+
+### Slučajni brojevi i matematičke funkcije
+
+`RND` daje slučajan broj u [0,1). Kockica 1–6 je `INT(RND*6)+1`, a opšta formula za cele brojeve `[A,B)` je `INT(RND*(B-A)+A)`:
+
+```basic
+10 HOME
+20 PRINT "KOCKICA:";INT(RND*6)+1
+30 PRINT "KOCKICA:";INT(RND*6)+1
+RUN
+```
+
+Svako pokretanje daje drugačije brojeve (na primer `KOCKICA: 4` i `KOCKICA: 2`).
+
+Dostupne su i `ABS(x)`, `SQR(x)`, `SIN(x)`, `COS(x)`, `LN(x)`, `EXP(x)`, `POW(x,y)` i konstanta `PI`; npr. `SQR(9)` → `3`, `ABS(-7)` → `7`, `PI` → `3.14159`.
+
+### Alfanumerici (tekstualni nizovi)
+
+Za tekst postoje dve fiksne promenljive, `X$` i `Y$` (najviše 16 znakova). `CHR$(n)` pravi znak koda `n` (0–255), a `+` spaja tekstove:
+
+```basic
+10 HOME
+20 X$="GALA"+CHR$(75)+"SIJA"
+30 Y$=" 2.0"
+40 X$=X$+Y$
+50 PRINT X$
+RUN
+```
+
+```text
+GALAKSIJA 2.0
+```
+
+Ako se promenljiva kojoj dodeljuješ pojavljuje i sa desne strane, mora biti **na samom početku** izraza: `X$=X$+Y$` radi, `X$=Y$+X$` ne.
+
+Stringovi se porede sa `EQ` (isti znakovi na istim mestima i ista dužina):
+
+```basic
+10 HOME
+20 X$="42"
+30 Y$="42"
+40 IF EQ X$,Y$ PRINT "ISTI": ELSE PRINT "RAZLICITI"
+50 PRINT VAL(PTR X$)+1
+RUN
+```
+
+```text
+ISTI
+ 43
+```
+
+`VAL(PTR X$)` tumači string kao brojni izraz (`"42"` → 42, pa `+1` daje 43).
+Za više tekstova koristi string-niz `X$(I)`: `ARR$(n)` rezerviše `n` stringova od po 16 znakova, indeksi 0–`n-1`:
+
+```basic
+10 HOME
+20 ARR$(3)
+30 X$(0)="NULA"
+40 X$(1)="JEDAN"
+50 X$(2)="DVA"
+60 PRINT X$(0)
+70 PRINT X$(1)
+80 PRINT X$(2)
+RUN
+```
+
+```text
+NULA
+JEDAN
+DVA
+```
+
+### Numerički nizovi
+
+Numerički niz `A(I)` ne deklariše se; elementi `A(0)`, `A(1)`... zauzimaju po 4 bajta. `PRINT MEM` daje slobodne bajtove za niz, a `PRINT MEM/4` približan broj elemenata. Primer:
+
+```basic
+10 HOME
+20 A(0)=10
+30 A(1)=20
+40 A(2)=30
+50 PRINT A(0);A(1);A(2)
+RUN
+```
+
+```text
+ 10 20 30
+```
+
+Indeksi počinju od nule; `A(0)` i `A` su različite stvari.
+
+### Podaci u programu: TAKE i #
+
+Umesto da svaki podatak unosiš pomoću `INPUT`, možeš ga upisati u linije koje počinju znakom `#`, a naredbom `TAKE` preuzeti vrednosti redom u promenljive. Podaci su razdvojeni zarezima:
+
+```basic
+10 HOME
+20 TAKE A,B,X$
+30 PRINT "A=";A;" B=";B
+40 PRINT "TEKST=";X$
+50 STOP
+100 # 10,20,"GALAKSIJA"
+RUN
+```
+
+```text
+A= 10 B= 20
+TEKST=GALAKSIJA
+```
+
+Linija `#` može biti bilo gde. `TAKE` pamti gde je stao; `TAKE 0` vraća na početak prve `#` linije (`RUN` to radi automatski), a `TAKE n` postavlja na liniju `n` ili prvu sledeću `#` liniju. Nedostatak podataka je greška; višak se ignoriše.
+
+### Za radoznale: BYTE, WORD, MEM, PTR i USR
+
+- `BYTE(adresa)` čita bajt, `BYTE adresa,vrednost` ga upisuje; `BYTE 10240,65` upisuje `A` na početak ekrana (10240 = `0x2800`), a `PRINT CHR$(BYTE(10240))` ga ispisuje.
+- `WORD(adresa)` čita 16-bitnu reč, `WORD adresa,vrednost` je upisuje (`WORD 20480,12345` i `PRINT WORD(20480)` daju ` 12345`). Upisuj samo na poznate adrese — pogrešan upis može da pokvari program.
+- `MEM` daje slobodne bajtove za niz (`PRINT MEM/4`); `PTR X$` vraća adresu stringa; `USR(adresa)` poziva mašinski kod (nije potreban za običan BASIC).
+
+---
+
+## 3. Uslovi, petlje i potprogrami
+
+### IF...ELSE i GOTO
+
+U Galaksija BASIC-u **nema `THEN`**. Uslovna naredba ima oblik:
+
+```basic
+IF uslov naredba : ELSE naredba
+```
+
+Ako je uslov tačan, izvršava se naredba posle `IF`; ako nije, izvršava se naredba posle `ELSE`. Ako `ELSE` izostaviš, pri netačnom uslovu računar samo prelazi na sledeću liniju. Dvotačku pre `ELSE` je najbolje da uvek napišeš (radi i u oblicima gde nije obavezna, i sprečava zabunu).
+
+Uslovi koriste `=`, `<` i `>`. Logički izraz ima vrednost 1 ako je tačan, inače 0, pa se `AND` dobija množenjem, a `OR` sabiranjem:
+
+```basic
+10 IF (X>Y)*(Z>2) PRINT "USLOV JE ISPUNJEN": ELSE PRINT "USLOV NIJE ISPUNJEN"
+```
+
+`GOTO n` prelazi na liniju `n` (ili `GOTO A` ako `A` sadrži broj linije); nepostojeća linija daje `HOW?`. Primer pita za brojeve dok ne uneseš 0:
+
+```basic
+10 HOME
+20 PRINT "UNESI BROJ (0 ZA KRAJ)"
+30 INPUT A
+40 IF A=0 GOTO 90
+50 IF A<0 PRINT "NEGATIVAN": ELSE PRINT "POZITIVAN"
+60 PRINT "KVADRAT JE";A*A
+70 GOTO 20
+90 PRINT "KRAJ"
+RUN
+```
+
+Sa unosima `-5`, `7`, `0` ekran izgleda ovako:
+
+```text
+UNESI BROJ (0 ZA KRAJ)
+?-5
+NEGATIVAN
+KVADRAT JE 25
+UNESI BROJ (0 ZA KRAJ)
+?7
+POZITIVAN
+KVADRAT JE 49
+UNESI BROJ (0 ZA KRAJ)
+?0
+KRAJ
+```
+
+`STOP` zaustavlja program i vraća `READY`. Da slika ostane na ekranu, napravi "mrtvu petlju" kao `50 GOTO 50` i prekini BRK-om.
+
+### Petlje: FOR, TO, STEP, NEXT
+
+`FOR I=1 TO N` ponavlja naredbe do `NEXT I` sa korakom 1; `STEP s` menja korak (može biti negativan za brojanje unazad). Vrednosti u `FOR`/`STEP` moraju biti cele (decimale se odsecaju). Primer:
+
+```basic
+10 HOME
+20 INPUT N
+30 FOR I=1 TO N
+40 PRINT I;I*I
+50 NEXT I
+RUN
+```
+
+Za unos `5`:
+
+```text
+?5
+ 1 1
+ 2 4
+ 3 9
+ 4 16
+ 5 25
+```
+
+Brojanje unazad:
+
+```basic
+10 HOME
+20 FOR I=5 TO 1 STEP -1
+30 PRINT I
+40 NEXT I
+50 PRINT "KRAJ"
+RUN
+```
+
+```text
+ 5
+ 4
+ 3
+ 2
+ 1
+KRAJ
+```
+
+### Potprogrami: CALL i RETURN
+
+`CALL n` poziva potprogram od linije `n`, a `RETURN` (ili `RET`) se vraća na liniju posle `CALL`-a. Potprogram ne sme slučajno da se izvrši u glavnom toku: posle glavnog dela stavi `STOP` (ili `GOTO` na mrtvu petlju) ili potprogram na kraj programa.
+
+```basic
+10 HOME
+20 FOR I=1 TO 3
+30 CALL 100
+40 NEXT I
+50 PRINT "KRAJ"
+60 STOP
+100 PRINT "POTPROGRAM";I
+110 RETURN
+RUN
+```
+
+```text
+POTPROGRAM 1
+POTPROGRAM 2
+POTPROGRAM 3
+KRAJ
+```
+
+Dubina ugnježdenih `CALL`-ova je ograničena na 13; `RETURN` bez odgovarajućeg `CALL`-a daje `HOW?`.
+
+### Igra: pogodi broj
+
+Spojimo `RND`, `INPUT`, `IF...ELSE` i `GOTO` u malu igru:
+
+```basic
+10 HOME
+20 N=INT(RND*100)+1
+30 PRINT "POGODI BROJ 1-100"
+40 INPUT A
+50 IF A=N PRINT "POGODIO SI!": GOTO 90
+60 IF A<N PRINT "VECI JE": ELSE PRINT "MANJI JE"
+70 GOTO 40
+90 PRINT "KRAJ"
+RUN
+```
+
+Ako je zamišljeni broj na primer 42, a ti uneseš 50, 20, 42, ekran pokazuje:
+
+```text
+POGODI BROJ 1-100
+?50
+MANJI JE
+?20
+VECI JE
+?42
+POGODIO SI!
+KRAJ
+```
+
+Svako pokretanje bira novi broj; BRK prekida igru.
+
+### Tastatura bez INPUT: KEY
+
+`INPUT` čeka RET i kvari sliku, pa za igre postoji `KEY`. `KEY(n)` je 1 dok je taster `n` pritisnut, inače 0. `KEY(0)` čeka bilo koji taster i vraća kod; **mora u promenljivu** (`A=KEY(0)`), ne direktno u `IF`.
+
+Kodovi tastera: 1–26 su slova A–Z, 27–30 strelice (gore, dole, levo, desno), 31 razmak, 32–41 cifre 0–9, a ostali znaci imaju kodove iz tabele u §7. Za slova i cifre `KEY(0)` vraća ASCII kod (A=65, 0=48), a za strelice 27–30.
+
+```basic
+10 HOME
+20 PRINT "PRITISNI A"
+30 IF KEY(1) GOTO 50
+40 GOTO 30
+50 PRINT "STIGLO A"
+RUN
+```
+
+Kada pritisneš taster A, ispisuje se `STIGLO A`. Za strelicu gore možeš pisati `IF KEY(27) ...`, a za razmak `IF KEY(31) ...`.
+
+---
+
+## 4. Grafika i zvuk u BASIC-u
+
+### Blok grafika: DOT i UNDOT
+
+Ekran od 32×16 znakovnih ćelija istovremeno je i mreža od **64×48 blok-tačaka**: `x` ide od 0 do 63 s leva na desno, a `y` od 0 do 47 odozgo nadole. Naredba `DOT x,y` uključuje blok, a `UNDOT x,y` ga isključuje. U izrazu i u `IF` naredbi `DOT x,y` vraća 1 ako je tačka uključena, inače 0.
+
+```basic
+10 HOME
+20 FOR I=0 TO 63
+30 DOT I,0
+40 DOT I,47
+50 NEXT I
+60 FOR J=1 TO 46
+70 DOT 0,J
+80 DOT 63,J
+90 NEXT J
+100 PRINT AT 36,"GALAKSIJA";
+RUN
+```
+
+Program crta okvir oko ekrana i ispisuje `GALAKSIJA` u drugom redu (blok-znakovi dele video RAM sa znakovima, pa `PRINT AT` može da ih pregazi).
+
+### Boja i blok grafika 2.0: COLOR, PLOT, LINE, CIRCLE
+
+One rade na istoj 64×48 blok mreži; `COLOR` daje boje iz palete Jadran 16 (§9):
+
+- `COLOR bg,fg` — `bg` i `fg` su 0–15; puni sve ćelije ekrana pozadinom `bg` i prednjom bojom `fg` i uključuje režim boje (isključuje 3-pojasni i desni-polovinski režim, ali čuva hi-res bitmap režim ako je uključen). Pozovi ga pre crtanja.
+- `PLOT x,y,c` — `x` 0–63, `y` 0–47, `c` je 1 (upali) ili 0 (ugasi); isto kao `DOT`/`UNDOT` sa eksplicitnim `c`.
+- `LINE x1,y1,x2,y2` — linija širine jednog bloka između dve tačke, upaljuje blokove.
+- `CIRCLE x,y,r` — kružnica poluprečnika `r` (0–47), isečena na ivicama ekrana, upaljuje blokove.
+
+```basic
+10 HOME
+20 COLOR 1,14
+30 LINE 0,40,63,40
+40 CIRCLE 12,12,8
+50 LINE 40,36,50,20
+60 LINE 50,20,60,36
+70 PLOT 49,30,1 : PLOT 51,30,1
+80 PRINT AT 40,"GALAKSIJA 2.0";
+RUN
+```
+
+Dobijaš plavu pozadinu sa žutim tekstom i blokovima, sunce i kuću. Pogrešni argumenti (npr. `COLOR 20,0`) daju `WHAT?`.
+
+### Hi-res bitmapa: HIRES i PIXEL
+
+`HIRES 1` uključuje 256×208 bitmap režim u boji; `HIRES 0` vraća tekst/blok režim. U bitmap režimu:
+
+- `PIXEL x,y,c` upisuje piksel (`x` 0–255, `y` 0–207, `c` = 1 upali / 0 ugasi). Radi i van bitmap režima, bez promene režima.
+- `PLOT x,y,c`, `LINE x1,y1,x2,y2` i `CIRCLE x,y,r` automatski rade u hi-res koordinatama (x 0–255, y 0–207, r 0–207) i upisuju piksele.
+- `COLOR bg,fg` menja boje ćelija (8×13 piksela), a u bitmap režimu ne ispisuje znakove; tekstualni video RAM se ne prikazuje dok se ne vratiš sa `HIRES 0`.
+
+Dok je bitmap režim uključen, vidi se samo bitmapa (ne i `READY`/tekst), pa program koji uključi `HIRES 1` treba da završi sa `HIRES 0`. Primer:
+
+```basic
+10 HIRES 1
+20 COLOR 0,15
+30 FOR X=0 TO 255 STEP 4
+40 PIXEL X,0,1
+50 PIXEL X,207,1
+60 NEXT X
+70 LINE 0,0,255,207
+80 CIRCLE 128,104,40
+90 HIRES 0
+100 HOME
+110 PRINT "GOTOVO"
+RUN
+```
+
+Program crta okvir po ivicama, dijagonalu i kružnicu, pa se vraća u tekst režim i ispisuje `GOTOVO` (crtanje petljom može da potraje nekoliko sekundi).
+
+### Zvuk: SOUND i PLAY
+
+YM2149 PSG se iz BASIC-a može kontrolisati na dva načina (detalji registara su u §10):
+
+- `SOUND reg,data` upisuje `data` u registar `reg` (0–15) zvučnog čipa. Na primer, tihi ton kanala A od oko 440 Hz:
+
+```basic
+SOUND 0,180
+SOUND 1,1
+SOUND 8,15
+SOUND 7,254
+```
+
+Utišaj kanal sa `SOUND 8,0`.
+
+- `PLAY kanal,nota,trajanje` odsvira jednu notu: `kanal` je 0 (A), 1 (B) ili 2 (C); `nota` je MIDI broj 31–95 (G1–B6, A4 = 440 Hz); `trajanje` je u 50 Hz taktovima (20 ms po taktu, 0–32767). `PLAY` blokira BASIC dok nota ne završi, pa za melodiju koristi kratka trajanja; posle svake note sva tri kanala se utišavaju.
+
+```basic
+10 HOME
+20 ! JEDNOSTAVNA MELODIJA
+30 PLAY 0,60,15
+40 PLAY 0,64,15
+50 PLAY 0,67,15
+60 PLAY 0,72,30
+70 PRINT "KRAJ"
+RUN
+```
+
+Za zvuk u web TV-u potrebno je jednom kliknuti na stranicu ili pritisnuti taster da pregledač dobije dozvolu za WebAudio (isto važi i za igre koje koriste `PLAY`/`SOUND`).
+
+---
+
+## 5. Čuvanje i učitavanje programa
+
+Galaksija 2.0 ima flash-disk skladište sa naredbama u BASIC-u (detalji hardvera su u §11):
+
+- `DSAVE "IME"` — snima tekući BASIC program na disk. Ime ima 1–8 znakova i pretvara se u velika slova. Snima se samo program, ne i vrednosti promenljivih niti sadržaj ekrana.
+- `DLOAD "IME"` — učitava program sa diska u memoriju (zamenjuje tekući BASIC program).
+- `DIR` — prikazuje sadržaj diska: ime i veličinu programa u bajtovima (na primer `TEST     16`).
+- `ERASE "IME"` — briše program sa diska. Nepostojeće ime, prazno ime, ime duže od 8 znakova ili pun disk daju `WHAT?`.
+
+Primer rada u praksi (linije 100 i 110 su program; ostalo su komande koje kucaš na `READY`):
+
+```basic
+100 HOME
+110 PRINT "SNIMLJENO"
+DSAVE "TEST"
+NEW
+DIR
+DLOAD "TEST"
+LIST
+RUN
+```
+
+Posle `RUN` ekran prikazuje `SNIMLJENO`. Redosled je: upiši program, snimi ga, obriši program sa `NEW` (da vidiš da je zaista sačuvan), proveri `DIR`, učitaj ga sa `DLOAD`, po potrebi prikaži `LIST` i pokreni `RUN`.
+
+Originalne kasetne naredbe `SAVE` i `OLD` ostaju netaknute za Galaksiju 1 i rad sa kasetofonom. U web TV-u se programi iz USB diska (`SOFTWARE/`) i `.gtp` datoteke učitavaju dugmetom **Load .GTP** (vidi §11).
+
+### Brza referenca naredbi
+
+| Naredba | Čemu služi |
+|---|---|
+| `PRINT izraz` | ispis teksta/broja; `,` tabulator, `;` spajanje, `;` na kraju bez novog reda |
+| `PRINT AT adresa,tekst;` | ispis na poziciji `red*32+kolona` (0–511) |
+| `INPUT A` / `INPUT X$` | unos broja odnosno stringa sa tastature |
+| `IF uslov naredba : ELSE naredba` | uslovno izvršavanje (nema `THEN`) |
+| `GOTO n` | skok na liniju `n` |
+| `FOR I=a TO b STEP s` ... `NEXT I` | petlja (celi brojevi; `STEP` može biti negativan) |
+| `CALL n` ... `RETURN` | poziv potprograma i povratak (`RET` je skraćenica) |
+| `STOP` | zaustavlja program i vraća `READY` |
+| `HOME` / `HOME n` | briše ekran / štiti prvih `n` znakovnih mesta od skrolovanja |
+| `RND`, `INT(x)` | slučajan broj 0–1 i zaokruživanje naniže |
+| `! tekst` | komentar (ceo red; iza naredbe prvo `:`) |
+| `A(I)`, `ARR$(n)` / `X$(I)` | numerički niz i string-niz |
+| `TAKE A,B,X$` / `# ...` | uzimanje podataka iz `#` linija |
+| `KEY(n)` / `KEY(0)` | ispitivanje pritisnutog tastera / čekanje tastera |
+| `DOT x,y`, `UNDOT x,y` | blok-tačka na 64×48 mreži |
+| `COLOR bg,fg` | boje ekrana (0–15) |
+| `PLOT x,y,c`, `LINE x1,y1,x2,y2`, `CIRCLE x,y,r` | blok grafika 64×48 (u bitmap režimu pikseli) |
+| `HIRES 0/1`, `PIXEL x,y,c` | hi-res bitmap režim 256×208 i piksel |
+| `SOUND reg,data`, `PLAY kanal,nota,trajanje` | YM2149 zvuk i note |
+| `DSAVE`/`DLOAD`/`DIR`/`ERASE` | rad sa flash diskom |
+
+---
+
+## 6. Šta trenutno radi
 
 - **Galaksija 1 ROM A + ROM B + karakter ROM**: originalni BASIC, monitor,
   asembler/disasembler, rutine za kasetu.
@@ -28,11 +637,11 @@ Pre dodavanja nove hardverski vidljive osobine pročitaj `docs/SPEC.md` i
 - Tajming od 50 Hz (61440 T-state po frejmu).
 
 Svi dokumentovani v1 zahtevi (R1–R13) su implementirani; pregled API-ja je u
-§7.
+§12.
 
 ---
 
-## 2. Mapa mašine
+## 7. Mapa mašine
 
 | Opseg | Namena |
 |---|---|
@@ -43,8 +652,8 @@ Svi dokumentovani v1 zahtevi (R1–R13) su implementirani; pregled API-ja je u
 | `0x2A00–0x3FFF` | osnovni RAM Galaksije 1 (sistemske promenljive, BASIC program) |
 | `0x4000–0x67FF` | dodatni RAM Galaksije 2.0: ukupno 16 KB SRAM na `0x2800–0x67FF` |
 | `0x8000–0x9FFF` | ROM C, 8 KB EPROM ekstenzija Galaksije 2.0 (BASIC 2.0 naredbe) |
-| `0xE000–0xE5FF` | atributi boje, 3 ravni (vidi §4) |
-| `0xE600–0xFFFF` | hi-res bitmap RAM, 6.656 bajtova (32 bajta/red × 208 redova, vidi §4) |
+| `0xE000–0xE5FF` | atributi boje, 3 ravni (vidi §9) |
+| `0xE600–0xFFFF` | hi-res bitmap RAM, 6.656 bajtova (32 bajta/red × 208 redova, vidi §9) |
 
 **Port `0x82` (boot overlay latch, na resetu bit 0 = 1):** dok je bit 0
 postavljen, čitanja sa `0x0000–0x0FFF` dolaze iz prva 4 KB ROM C umesto
@@ -79,7 +688,7 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
 
 ---
 
-## 3. Ekran i skup znakova
+## 8. Ekran i skup znakova
 
 - 32 kolone × 16 redova, ćelije znakova 8×13 = 256×208 piksela, prikazano u
   odnosu 4:3 kao originalni PAL televizor.
@@ -96,7 +705,7 @@ Shiftovane cifre i simboli obrađuju se u ROM A.
 
 ---
 
-## 4. Režim boje
+## 9. Režim boje
 
 - **Kontrolni port `0x80`** (vrednost na resetu `1`):
   - bit 0 = 1 uključuje 2.0 atribute boje; 0 daje staro monohromatsko
@@ -209,7 +818,7 @@ nepotreban. Adrese ravni piši direktno (ili preko konstante/pomoćne rutine).
 
 ---
 
-## 5. Zvuk — YM2149
+## 10. Zvuk — YM2149
 
 Hardverski ugovor: Yamaha **YM2149** (AY-3-8910 kompatibilan model registara),
 takt **3.072 MHz** (isti kao CPU).
@@ -239,12 +848,17 @@ pomeranje šuma `f = takt / (16 × NP)`; envelope ima 32 polukoraka po
 ROM C je već povezan pri podizanju; ove naredbe ne traže `USR(4096)`:
 
 ```basic
-SOUND 0,180      : REM izaberi AY R0, upiši 180
-SOUND 1,1        : REM izaberi AY R1, upiši 1 (TP = 436 ~ 440 Hz)
-SOUND 8,15       : REM jačina kanala A = 15
-SOUND 7,254      : REM mikser: samo ton A, šum isključen
-PLAY 1,60,25     : REM kanal B, MIDI 60 (C4), 25 taktova = 0,5 s, pa tišina
+SOUND 0,180
+SOUND 1,1
+SOUND 8,15
+SOUND 7,254
+PLAY 1,60,25
 ```
+
+Prve četiri linije upisuju AY R0=180 i R1=1 (TP=436, ~440 Hz), R8=15
+(jačina kanala A) i R7=254 (uključen samo ton A, bez šuma). Poslednja linija
+pušta notu C4 na kanalu B u trajanju od 25 taktova (0,5 s), pa utišava sve
+kanale.
 
 - `SOUND reg,data` upisuje `data` u AY registar `reg & 15` (ispod je isto
   odabir/upis preko portova 0xBE/0xBF).
@@ -259,11 +873,10 @@ PLAY 1,60,25     : REM kanal B, MIDI 60 (C4), 25 taktova = 0,5 s, pa tišina
 
 ### Test tona iz BASIC-a preko ROM B `OUT`
 
-ROM B daje naredbu `OUT port,vrednost`. Prvo inicijalizuj ROM B sa
-`A=USR(4096)` (jednom posle svakog reseta), pa na `READY` ukucaj:
+ROM B je već povezan pri podizanju (kao i ROM C), pa naredba
+`OUT port,vrednost` radi direktno na `READY` promptu:
 
 ```basic
-A=USR(4096)
 OUT 0,7
 OUT 1,254
 OUT 0,8
@@ -288,18 +901,21 @@ stranice; prava mašina koristi analogni izlaz YM2149 kroz pojačalo/zvučnik.
 
 ---
 
-## 6. Pisanje i pokretanje test programa
+## 11. Hardverski detalji, test programi i .gtp
 
 ### U BASIC-u
-Podigni sistem (ili klikni **Reset** na web TV-u), pa na `READY` ukucaj:
+Praktični kurs BASIC-a je u §1–§5. Kratak test (podigni sistem ili klikni
+**Reset** na web TV-u, pa na `READY` ukucaj):
+
 ```basic
 10 PRINT "HELLO GALAKSIJA 2.0"
 20 GOTO 10
 RUN
 ```
+
 Originalne BASIC naredbe (`PRINT`, `INPUT`, `IF/ELSE`, `FOR/NEXT`, `GOTO`,
 `CALL/RETURN`, `DOT`, `UNDOT`, `HOME`, `LIST`, `SAVE`, `OLD`, ...) su skup
-Galaksije 1. Mala slova ne postoje u originalnom karakter ROM-u.
+Galaksije 1; mala slova ne postoje u originalnom karakter ROM-u.
 
 ### Brzi test atributa boje (Z80 mašinski kod)
 ROM C već daje BASIC naredbu `COLOR bg,fg` (puni sve ravni atributa i
@@ -317,62 +933,50 @@ program može i direktno da piše atribute (zvanični opseg `0xE000–0xE5FF`):
 
 ### BASIC 2.0 boja i blok grafika (ROM C)
 
-Ekran je 32×16 znakovnih ćelija; svaka ćelija nosi i **2×3 blok mrežu**, što
-daje **64×48 blok platno** (`x` 0–63 levo-desno, `y` 0–47 gore-dole). Blok
-znakovi su `0x80 | maska` (bitovi 0=gore-levo, 1=gore-desno, 2=sredina-levo,
-3=sredina-desno, 4=dole-levo, 5=dole-desno).
+Ekran je 32×16 znakovnih ćelija sa **2×3 blok mrežom** (64×48 tačaka,
+`x` 0–63, `y` 0–47); blok-znak je `0x80 | maska` (bit 0 gore-levo, 1
+gore-desno, 2 sredina-levo, 3 sredina-desno, 4 dole-levo, 5 dole-desno).
 
 ```basic
-COLOR 2,14                 : REM crvena pozadina, žuta prednja boja, sve ćelije
-PLOT 10,10,1               : REM upali blok na x=10,y=10
-PLOT 10,10,0               : REM ugasi taj blok
-LINE 0,45,63,45            : REM horizontalna linija pri dnu
-CIRCLE 32,24,10            : REM kružnica u sredini
+COLOR 2,14
+PLOT 10,10,1
+PLOT 10,10,0
+LINE 0,45,63,45
+CIRCLE 32,24,10
 ```
 
-- `COLOR bg,fg`: `bg`, `fg` 0–15 (paleta Jadran 16, §4). Postavlja svih 512
-  ćelija na `(bg<<4)|fg`; sekundarna/tercijarna ravan se puni sa `fg` da
-  režimi 3 pojasa i desne polovine ostanu jednaki; upisuje port `0x80 = 1`
-  (boja uključena, 3 pojasa i desna polovina isključeni). Pogrešne vrednosti
-  daju `WHAT?`.
-- `PLOT x,y,c`: `x` 0–63, `y` 0–47, `c` = 1 upali / 0 ugasi. Ako ciljna
-  znakovna ćelija nije blok grafika (`0x80–0xBF`), prvo se zameni praznom
-  blok ćelijom (`0x80`).
-- `LINE x1,y1,x2,y2`: Bresenham linija širine 1 bloka, upisuje blokove.
-- `CIRCLE x,y,r`: kružnica midpoint algoritmom, `r` 0–47, isečena na ivicama
-  ekrana, upisuje blokove. Klasična celobrojna kružnica za mali `r` uključuje
-  i tačke tipa `(0,r)` i `(1,r)`, pa neke ćelije imaju dva bita.
-- Naredbe se izvršavaju kao BASIC iskazi u jednoj liniji; koristi kratke
-  naredbe ili `:` razdelnike. Pogrešni argumenti daju `WHAT?` i vraćaju na
-  `READY`. Ulazi: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
+- `COLOR bg,fg` (`bg`,`fg` 0–15, paleta §9) puni svih 512 ćelija sa
+  `(bg<<4)|fg`, sekundarnu/tercijarnu ravan sa `fg` i upisuje port `0x80 = 1`
+  (boja uključena, 3 pojasa i desna polovina isključeni; čuva bit 3).
+- `PLOT x,y,c` (c=1 upali, 0 ugasi) pali/gasi blok (ne-blok ćelija prvo
+  postaje `0x80`); `LINE x1,y1,x2,y2` crta Bresenham liniju; `CIRCLE x,y,r`
+  (`r` 0–47) crta midpoint kružnicu isečenu na ivicama. Pogrešni argumenti
+  daju `WHAT?`. Ulazi: `COLOR 0x9000`, `PLOT 0x9400`, `LINE 0x9800`,
   `CIRCLE 0x9C00`.
 
 ### BASIC 2.0 hi-res bitmap naredbe (ROM C)
 
 ```basic
-HIRES 1                  : REM prebaci na hi-res bitmapu u boji (port 0x80 = 9)
-COLOR 0,15               : REM crna pozadina / papirna prednja (čuva bitmap režim)
-PIXEL 10,10,1            : REM upali piksel x=10,y=10 (x 0..255, y 0..207)
-PIXEL 10,10,0            : REM ugasi taj piksel
-PLOT 20,20,1             : REM u bitmap režimu PLOT = PIXEL
-LINE 0,0,255,207         : REM hi-res Bresenham linija, upaljuje piksele
-CIRCLE 128,104,40        : REM hi-res midpoint kružnica (r 0..207)
-HIRES 0                  : REM vrati tekstualni/blok režim
+10 HIRES 1
+20 COLOR 0,15
+30 PIXEL 10,10,1
+40 PIXEL 10,10,0
+50 PLOT 20,20,1
+60 LINE 0,0,255,207
+70 CIRCLE 128,104,40
+80 HIRES 0
+RUN
 ```
 
 - `HIRES n`: `0` = tekst/blok režim u boji (port `0x80 = 1`), `1` = hi-res
-  bitmap režim u boji (port `0x80 = 9`). Pogrešne vrednosti daju `WHAT?`.
-- `PIXEL x,y,c`: upisuje piksel u bitmap RAM (`0xE600–0xFFFF`) koristeći
-  boje primarne ćelije atributa `(bg, fg)`; `c` = 1 upali, 0 ugasi. Radi u
-  oba režima bez promene porta `0x80`. Pogrešni `x`/`y`/`c` daju `WHAT?`.
-- Dok je bitmap režim aktivan (port `0x80` bit 3 = 1), `PLOT x,y,c` se
-  ponaša kao `PIXEL`; `LINE x1,y1,x2,y2` i `CIRCLE x,y,r` prelaze na hi-res
-  koordinate piksela `x` 0–255, `y` 0–207, `r` 0–207 i upaljuju piksele
-  (kružnice se isecaju na ivicama ekrana). Sa bitom 3 = 0 sve tri zadržavaju
-  postojeće ponašanje 64×48 blok grafike.
-- `COLOR bg,fg` čuva bit 3, pa menja boje hi-res ćelija bez izlaska iz
-  bitmap režima.
-- Ulazi: `HIRES 0x8430`, `PIXEL 0x8434`.
+  bitmap režim u boji (port `0x80 = 9`).
+- `PIXEL x,y,c` (`x` 0–255, `y` 0–207, `c` 1/0) upisuje piksel u bitmap RAM
+  (`0xE600–0xFFFF`) u bojama primarne ćelije; radi u oba režima bez promene
+  porta `0x80`.
+- Sa bitom 3 = 1, `PLOT x,y,c` postaje `PIXEL`, a `LINE` i `CIRCLE` rade u
+  hi-res koordinatama (`x` 0–255, `y` 0–207, `r` 0–207), isečeno na ivicama;
+  sa bitom 3 = 0 sve tri rade na 64×48 blok mreži. `COLOR` čuva bit 3.
+  Pogrešni argumenti daju `WHAT?`. Ulazi: `HIRES 0x8430`, `PIXEL 0x8434`.
 
 ### Flash-disk skladište (R9/R11, ROM C)
 
@@ -398,12 +1002,12 @@ slika se učitava pri podizanju; host buildovi je drže u RAM-u).
 
 ```basic
 10 PRINT "ZDRAVO"
-DSAVE "ZDRAVO"             : REM snima BASIC program 0x2C36..(0x2C38)
+DSAVE "ZDRAVO"
 NEW
-DIR                        : REM prikazuje snimljene fajlove i veličinu
-DLOAD "ZDRAVO"             : REM učitava nazad u 0x2C36..
+DIR
+DLOAD "ZDRAVO"
 RUN
-ERASE "ZDRAVO"             : REM briše ulaz iz direktorijuma
+ERASE "ZDRAVO"
 ```
 
 - Imena su 1–8 karaktera pod navodnicima (pretvaraju se u velika slova).
@@ -469,15 +1073,15 @@ Pre nego što proglasiš program/izmenu firmvera završenom, proveri:
 
 ---
 
-## 7. Stanje implementacije
+## 12. Stanje implementacije
 
 Svi dokumentovani v1 zahtevi (R1–R13) su implementirani:
 - `SOUND`/`PLAY` (ROM C `0x8400`/`0x8800`), `COLOR`/`PLOT`/`LINE`/`CIRCLE`
   (ROM C `0x9000`–`0x9C00`) i `HIRES`/`PIXEL` (ROM C `0x8430`/`0x8434`) —
-  vidi §5 i §6.
-- Portovi flash diska `0x84–0x88` i `DSAVE`/`DLOAD`/`DIR`/`ERASE` — vidi §6.
+  vidi §10 i §11.
+- Portovi flash diska `0x84–0x88` i `DSAVE`/`DLOAD`/`DIR`/`ERASE` — vidi §11.
 - Hi-res bitmap režim preko porta `0x80` bit 3 i bitmap RAM-a
-  `0xE600–0xFFFF` — vidi §4.
+  `0xE600–0xFFFF` — vidi §9.
 - Video opseg je konačan na `0xE000–0xFFFF` (atributi boje + bitmap RAM).
 
 Buduće ekstenzije prate `docs/SPEC.md` i `AGENTS.md`: prvo specifikuj
@@ -486,7 +1090,7 @@ Z80 test usklađenosti.
 
 ---
 
-## 8. Autori i izvori
+## 13. Autori i izvori
 
 **Posebno hvala Voju Antoniću — legendi Galaksije.**
 
